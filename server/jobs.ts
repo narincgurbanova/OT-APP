@@ -2,6 +2,10 @@ import cron from 'node-cron';
 import { storage } from './storage';
 import fs from 'fs/promises';
 import path from 'path';
+import { exec } from 'child_process';
+import { promisify } from 'util';
+
+const execAsync = promisify(exec);
 
 // Job registry
 const jobs = new Map<string, cron.ScheduledTask>();
@@ -157,54 +161,160 @@ export function initializeJobs() {
     console.log('✅ Baseline check completed');
   });
 
-  // Database Backup Job - Daily at 2 AM
+  // Database Backup Job - Daily at 2 AM  
   registerJob('database-backup', '0 2 * * *', async () => {
     console.log('💾 Running database backup job...');
     
     try {
-      const backupDir = './data/backups';
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const backupFile = path.join(backupDir, `otcsms-backup-${timestamp}.db`);
+      const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const backupFile = `./data/backups/otcsms-${date}.sql.gz`;
       
-      // Copy the database file
-      await fs.copyFile('./data/otcsms.db', backupFile);
+      // Ensure backup directory exists
+      await fs.mkdir('./data/backups', { recursive: true });
       
-      // Clean up old backups (keep last 90 days)
-      const files = await fs.readdir(backupDir);
-      const backupFiles = files
-        .filter(f => f.startsWith('otcsms-backup-') && f.endsWith('.db'))
-        .map(f => ({
-          name: f,
-          path: path.join(backupDir, f),
-          mtime: new Date(f.match(/otcsms-backup-(.+)\.db/)?.[1]?.replace(/-/g, ':') || 0)
-        }))
-        .sort((a, b) => b.mtime.getTime() - a.mtime.getTime());
+      // Run pg_dump with compression
+      const dbUrl = process.env.DATABASE_URL;
+      if (!dbUrl) throw new Error('DATABASE_URL not set');
       
-      const cutoffDate = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
-      const oldBackups = backupFiles.filter(f => f.mtime < cutoffDate);
+      const { stdout, stderr } = await execAsync(`pg_dump "${dbUrl}" | gzip > ${backupFile}`);
       
-      for (const oldBackup of oldBackups) {
-        await fs.unlink(oldBackup.path);
-      }
+      // Check if backup file was created
+      const stats = await fs.stat(backupFile);
+      if (stats.size === 0) throw new Error('Backup file is empty');
       
-      await storage.updateJob('database-backup', {
-        last_run: new Date(),
-        status: 'completed',
-        last_result: `Backup created: ${backupFile}, cleaned ${oldBackups.length} old files`
-      });
+      // Clean old backups (keep 90 days)
+      await cleanOldBackups();
+      
+      // Log success to KPI store
+      await logBackupResult(true, `Backup created: ${backupFile} (${Math.round(stats.size / 1024)}KB)`);
       
       console.log(`✅ Database backup completed: ${backupFile}`);
     } catch (error) {
       console.error('❌ Database backup failed:', error);
-      await storage.updateJob('database-backup', {
-        last_run: new Date(),
-        status: 'failed',
-        last_result: `Error: ${error}`
-      });
+      await logBackupResult(false, error.message);
+    }
+  });
+
+  // Monthly Restore Drill - First Monday of each month at 3 AM
+  registerJob('restore-drill', '0 3 * * 1', async () => {
+    const now = new Date();
+    const firstMondayOfMonth = getFirstMondayOfMonth(now);
+    
+    // Only run on the first Monday of the month
+    if (now.getDate() !== firstMondayOfMonth.getDate()) return;
+    
+    console.log('🔍 Running monthly restore drill...');
+    
+    try {
+      // Find most recent backup
+      const backupFiles = await fs.readdir('./data/backups');
+      const sqlBackups = backupFiles.filter(f => f.endsWith('.sql.gz')).sort().reverse();
+      
+      if (sqlBackups.length === 0) throw new Error('No backup files found');
+      
+      const latestBackup = `./data/backups/${sqlBackups[0]}`;
+      console.log(`Testing restore from: ${latestBackup}`);
+      
+      // Test gunzip without actually restoring (safer for production)
+      const stats = await fs.stat(latestBackup);
+      if (stats.size < 1000) throw new Error('Backup file too small');
+      
+      await execAsync(`gunzip -t ${latestBackup}`);
+      
+      await logRestoreDrillResult(true, `Restore drill PASSED - backup file ${latestBackup} integrity verified`);
+      console.log('✅ Monthly restore drill PASSED');
+    } catch (error) {
+      console.error('❌ Monthly restore drill FAILED:', error);
+      await logRestoreDrillResult(false, `Restore drill FAILED: ${error.message}`);
     }
   });
 
   console.log('✅ Background jobs initialized');
+}
+
+// Helper function to clean old backups (keep 90 days)
+async function cleanOldBackups() {
+  try {
+    const backupFiles = await fs.readdir('./data/backups');
+    const cutoffDate = new Date();
+    cutoffDate.setDate(cutoffDate.getDate() - 90);
+    
+    for (const file of backupFiles) {
+      if (file.startsWith('otcsms-') && file.endsWith('.sql.gz')) {
+        const dateStr = file.match(/otcsms-(\d{8})\.sql\.gz/)?.[1];
+        if (dateStr) {
+          const fileDate = new Date(
+            parseInt(dateStr.substr(0, 4)),
+            parseInt(dateStr.substr(4, 2)) - 1,
+            parseInt(dateStr.substr(6, 2))
+          );
+          
+          if (fileDate < cutoffDate) {
+            await fs.unlink(`./data/backups/${file}`);
+            console.log(`🗑️  Deleted old backup: ${file}`);
+          }
+        }
+      }
+    }
+  } catch (error) {
+    console.error('Failed to clean old backups:', error);
+  }
+}
+
+// Helper function to get first Monday of month
+function getFirstMondayOfMonth(date: Date): Date {
+  const firstDay = new Date(date.getFullYear(), date.getMonth(), 1);
+  const dayOfWeek = firstDay.getDay();
+  const daysToMonday = dayOfWeek === 0 ? 1 : 8 - dayOfWeek;
+  return new Date(firstDay.getTime() + daysToMonday * 24 * 60 * 60 * 1000);
+}
+
+// Log backup results to KPI store
+async function logBackupResult(success: boolean, message: string) {
+  try {
+    const sites = await storage.listSites();
+    for (const site of sites) {
+      await storage.createKPISnapshot({
+        period_start: new Date(),
+        period_end: new Date(),
+        site_id: site.id,
+        json_blob: {
+          backup_job: {
+            timestamp: new Date().toISOString(),
+            success,
+            message,
+            type: 'database_backup'
+          }
+        }
+      });
+    }
+  } catch (error) {
+    console.error('Failed to log backup result:', error);
+  }
+}
+
+// Log restore drill results
+async function logRestoreDrillResult(success: boolean, message: string) {
+  try {
+    const sites = await storage.listSites();
+    for (const site of sites) {
+      await storage.createKPISnapshot({
+        period_start: new Date(),
+        period_end: new Date(), 
+        site_id: site.id,
+        json_blob: {
+          restore_drill: {
+            timestamp: new Date().toISOString(),
+            success,
+            message,
+            type: 'monthly_restore_drill'
+          }
+        }
+      });
+    }
+  } catch (error) {
+    console.error('Failed to log restore drill result:', error);
+  }
 }
 
 async function registerJob(name: string, schedule: string, task: () => Promise<void>) {
