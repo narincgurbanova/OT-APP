@@ -38,7 +38,7 @@ export class PolicyEngine {
   }
 
   private async evaluatePolicy(policy: any, flowData: FlowData, siteId: string): Promise<void> {
-    const condition = policy.condition;
+    const condition = policy.rule_config;
     
     switch (condition.type) {
       case 'new_asset_detected':
@@ -223,6 +223,67 @@ export class PolicyEngine {
   private getSeverityForProtocol(protocol: string): string {
     const highRiskProtocols = ['FTP', 'Telnet', 'HTTP', 'SMB', 'RDP'];
     return highRiskProtocols.includes(protocol) ? 'high' : 'medium';
+  }
+
+  // Initialize seed policies for demo
+  async initializeSeedPolicies(): Promise<void> {
+    console.log("🔧 Initializing seed security policies...");
+    
+    const seedPolicies = [
+      {
+        name: "New asset discovered on a conduit",
+        description: "Detects when a new IP address appears in network flows",
+        enabled: true,
+        policy_type: "flow",
+        rule_config: { type: "new_asset_detected" },
+        action_config: { severity: "medium", action: "create_event" }
+      },
+      {
+        name: "Protocol outside conduit allowlist", 
+        description: "Detects protocol violations against conduit allowlists",
+        enabled: true,
+        policy_type: "flow",
+        rule_config: { type: "protocol_violation" },
+        action_config: { severity: "high", action: "create_event" }
+      },
+      {
+        name: "After-hours programming/config change",
+        description: "Detects configuration changes outside business hours",
+        enabled: true,
+        policy_type: "behavior",
+        rule_config: { type: "config_change_outside_hours", business_hours: "09:00-17:00" },
+        action_config: { severity: "high", action: "create_event" }
+      },
+      {
+        name: "Firmware/hash change",
+        description: "Detects changes in asset firmware versions",
+        enabled: true,
+        policy_type: "asset",
+        rule_config: { type: "firmware_change_detected" },
+        action_config: { severity: "critical", action: "create_event" }
+      },
+      {
+        name: "New external peer → DMZ",
+        description: "Detects new external connections to DMZ", 
+        enabled: true,
+        policy_type: "flow",
+        rule_config: { type: "external_to_dmz" },
+        action_config: { severity: "high", action: "create_event" }
+      },
+      {
+        name: "USB gateway webhook (stub)",
+        description: "Placeholder for USB device detection integration",
+        enabled: true,
+        policy_type: "behavior",
+        rule_config: { type: "usb_device_detected" },
+        action_config: { severity: "medium", action: "webhook" }
+      }
+    ];
+
+    for (const policyConfig of seedPolicies) {
+      await storage.createPolicy(policyConfig);
+      console.log(`✓ Created policy: ${policyConfig.name}`);
+    }
   }
 }
 

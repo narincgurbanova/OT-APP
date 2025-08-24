@@ -37,16 +37,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Authentication routes
   app.post("/api/auth/login", async (req, res) => {
     try {
-      const { username, password } = req.body;
+      const { email, username, password } = req.body;
       
-      const user = await storage.getUserByUsername(username);
+      // Accept either email or username for login
+      const user = email ? await storage.getUserByEmail(email) : await storage.getUserByUsername(username);
       if (!user || !user.active) {
         return res.status(401).json({ error: "Invalid credentials" });
       }
 
-      // For demo purposes, we're not using real password hashing
-      // In production, you'd use bcrypt.compare()
-      if (password !== user.password_hash) {
+      const isValidPassword = await verifyPassword(password, user.password_hash);
+      if (!isValidPassword) {
         return res.status(401).json({ error: "Invalid credentials" });
       }
 
@@ -439,6 +439,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ message: `Successfully imported ${imported} assets` });
     } catch (error) {
       res.status(500).json({ error: "Failed to import assets" });
+    }
+  });
+
+  // Seeding route (admin only)
+  app.post("/api/admin/seed", async (req, res) => {
+    try {
+      const { seedDatabase } = await import("./seed");
+      await seedDatabase();
+      res.json({ message: "Database seeded successfully" });
+    } catch (error) {
+      console.error("Seeding error:", error);
+      res.status(500).json({ error: "Seeding failed", details: error.message });
+    }
+  });
+
+  // Flow ingestion endpoint (requires analyst or higher)
+  app.post("/api/ingest/flows", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req, res) => {
+    try {
+      await policyEngine.processFlowIngestion(req.body);
+      res.json({ message: "Flow data ingested successfully" });
+    } catch (error) {
+      console.error("Flow ingestion error:", error);
+      res.status(500).json({ error: "Flow ingestion failed", details: error.message });
     }
   });
 

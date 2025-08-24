@@ -85,15 +85,15 @@ export function auditLog(action: string) {
         const entity = req.route?.path?.split('/')[2] || 'unknown';
         const entityId = req.params.id || 'new';
         
-        storage.logAudit({
+        storage.createAuditLog({
           user_id: req.user?.id,
-          entity,
-          entity_id: entityId,
+          table_name: entity,
+          record_id: entityId,
           action,
           ip_address: req.ip,
           user_agent: req.get('user-agent'),
-          before_json: req.body?.before || null,
-          after_json: req.body || null
+          before_data: req.body?.before || null,
+          after_data: req.body || null
         }).catch(console.error);
       }
       

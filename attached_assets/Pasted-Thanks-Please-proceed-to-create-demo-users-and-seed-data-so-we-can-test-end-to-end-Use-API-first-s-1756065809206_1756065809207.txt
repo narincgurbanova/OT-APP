@@ -1,0 +1,135 @@
+Thanks! Please proceed to create demo users and seed data so we can test end-to-end. Use API-first seeding (so audit logs capture everything). Details:
+
+1) Create demo users (temp passwords — will rotate after testing)
+
+Admin — email: admin@local, pwd: Admin!123
+
+Engineer — email: engineer@local, pwd: Engineer!123
+
+Analyst — email: analyst@local, pwd: Analyst!123
+
+Viewer — email: viewer@local, pwd: Viewer!123
+Use argon2/bcrypt hashing; store active=true.
+
+2) Environment / security
+
+Set strong secrets in .env and restart:
+
+JWT_SECRET, JWT_REFRESH_SECRET
+
+DATABASE_URL=postgres://…
+
+EVIDENCE_DIR=./data/evidence, BACKUP_DIR=./data/backups
+
+TIMEZONE=Europe/Madrid
+
+Ensure CORS allows the React origin and rate-limit login & write endpoints.
+
+3) Create Sites & Zones (via API)
+
+Sites: Serpentina (timezone Africa/Malabo) and Jade (timezone Africa/Malabo).
+
+For each site create Zones: L2 (SL-T=SL2), L3 (SL-T=SL2), DMZ (SL-T=SL2).
+
+4) Create Conduits & allowlists
+
+Serpentina
+
+L3-DMZ: allow Modbus/TCP, OPC-UA, HTTPS, DNS, NTP
+
+DMZ-L2: allow Modbus/TCP, OPC-UA
+
+Jade
+
+L3-DMZ: allow Modbus/TCP, OPC-UA, HTTPS, DNS, NTP
+
+DMZ-L2: allow Modbus/TCP, OPC-UA
+
+5) Import CSVs (create these files and upload via the CSV import endpoints)
+
+assets.csv
+
+site,name,ip,vendor,model,firmware,criticality,zone,tags
+Serpentina,PLC-1,10.12.2.10,Siemens,S7-1500,2.9,5,L2,"PLC;Control"
+Serpentina,HMI-1,10.12.2.20,Siemens,WinCC 7.5,7.5,4,L2,"HMI;Operations"
+Serpentina,ENG-WS-1,10.12.3.50,Microsoft,Windows 10,22H2,3,L3,"Engineering;Admin"
+Serpentina,Historian-1,10.12.3.30,OSIsoft,PI,3.6,4,L3,"Historian;Data"
+Serpentina,DMZ-GW-1,10.12.35.10,Canonical,Ubuntu Server,20.04,3,DMZ,"Gateway;Web"
+Jade,PLC-1,10.22.2.10,Rockwell,ControlLogix,33.011,5,L2,"PLC;Control"
+Jade,HMI-1,10.22.2.20,Rockwell,FactoryTalk View SE,12.0,4,L2,"HMI;Operations"
+Jade,ENG-WS-1,10.22.3.50,Microsoft,Windows 10,22H2,3,L3,"Engineering;Admin"
+Jade,Historian-1,10.22.3.30,OSIsoft,PI,3.6,4,L3,"Historian;Data"
+Jade,DMZ-GW-1,10.22.35.10,Canonical,Ubuntu Server,20.04,3,DMZ,"Gateway;Web"
+
+
+conduits.csv
+
+site,name,src_zone,dst_zone,allowed_protocols
+Serpentina,L3-DMZ,L3,DMZ,"Modbus/TCP;OPC-UA;HTTPS;DNS;NTP"
+Serpentina,DMZ-L2,DMZ,L2,"Modbus/TCP;OPC-UA"
+Jade,L3-DMZ,L3,DMZ,"Modbus/TCP;OPC-UA;HTTPS;DNS;NTP"
+Jade,DMZ-L2,DMZ,L2,"Modbus/TCP;OPC-UA"
+
+
+risks.csv
+
+site,zone,conduit,scenario,likelihood,impact,sl_target,treatment,owner,next_review_at
+Serpentina,L2,DMZ-L2,Unauthorized PLC programming via engineering station,3,4,SL2,"Tighten programming windows; enforce MFA on ENG-WS",eyvaz.mammadli@company.example,2025-09-30
+Serpentina,DMZ,L3-DMZ,Ransomware lateral movement into DMZ,2,5,SL2,"Network hardening; backup isolation; EDR on DMZ",kevin.vardy@company.example,2025-10-15
+Serpentina,L3,L3-DMZ,Historian compromise leading to data exfiltration,3,4,SL2,"Restrict outbound; monitor anomalies; patch campaign",helen.riach@company.example,2025-10-01
+Jade,L2,DMZ-L2,Unauthorised vendor remote access,2,4,SL2,"Supplier 62443-2-4 profile; bastion; session recording",nitin.athalye@company.example,2025-09-25
+Jade,DMZ,L3-DMZ,SMB exposure from L3 to DMZ,3,3,SL2,"Block SMB on conduit; adjust allowlist; verify firewall",julie.hulcup@company.example,2025-09-20
+Jade,L3,L3-DMZ,Historian patching outage risk,2,3,SL1,"Maintenance window; rollback plan; test backups",basilio.mentz@company.example,2025-10-05
+
+6) Enable the 6 seed policies (turn ON)
+
+New asset discovered on a conduit
+
+Protocol outside conduit allowlist
+
+After-hours programming/config change
+
+Firmware/hash change
+
+New external peer → DMZ
+
+USB gateway webhook (stub)
+
+7) Ingest a sample flow batch (should generate events)
+
+Create flows_sample.json and POST to /api/ingest/flows:
+
+{
+  "site":"Serpentina",
+  "sensor":"SPAN-01",
+  "conduit":"L3-DMZ",
+  "observed_at":"2025-08-24T18:00:00Z",
+  "flows":[
+    {"src":"10.12.3.99","dst":"10.12.35.10","sp":51123,"dp":445,"proto":"TCP","bytes":20480,"ts":"2025-08-24T18:02:15Z"},
+    {"src":"10.12.3.50","dst":"10.12.2.10","sp":56000,"dp":502,"proto":"TCP","bytes":1536,"ts":"2025-08-24T02:10:00Z"},
+    {"src":"203.0.113.14","dst":"10.12.35.10","sp":54321,"dp":443,"proto":"TCP","bytes":1024,"ts":"2025-08-24T18:05:00Z"}
+  ]
+}
+
+
+Expected: events for protocol outside allowlist, new asset discovery, external peer → DMZ, and after-hours change.
+
+8) Evidence vault check
+
+Upload any small file (PDF/TXT) to evidence; confirm SHA-256 stored and appears in the Audit Pack manifest.
+
+9) Scheduler & backups
+
+Ensure nightly KPI and risk recompute jobs are active.
+
+Set up a daily PostgreSQL backup (e.g., pg_dump to ./data/backups/otcsms-YYYYMMDD.sql.gz) with 90-day retention; log success into KPIs.
+
+10) Deliverables back to me
+
+Admin URL, demo credentials (I’ll rotate after testing).
+
+Confirmation that seed policies are enabled.
+
+A screenshot of the dashboard for Serpentina showing initial KPIs.
+
+A downloaded Audit Pack ZIP from the UI (attach or link) and the result of your pack-hash verification.
