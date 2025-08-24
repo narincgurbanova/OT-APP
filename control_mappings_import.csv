@@ -1,0 +1,109 @@
+control_id,framework,reference
+GOV-01,IEC 62443,2-1 CSMS governance
+GOV-01,NIST CSF,Govern
+GOV-01,ISO 27019,Policy & organization
+GOV-01,Dubai DESC ISR,Program governance
+GOV-02,IEC 62443,2-1 roles & responsibilities
+GOV-02,NIST CSF,Protect (Access Mgmt)
+GOV-02,ISO 27019,Roles & responsibilities
+GOV-02,Dubai DESC ISR,Access management
+GOV-03,IEC 62443,2-1 policies & procedures
+GOV-03,NIST CSF,Govern
+GOV-03,ISO 27019,Policies
+GOV-03,Dubai DESC ISR,Policies baseline
+GOV-04,IEC 62443,3-2 risk assessment
+GOV-04,NIST CSF,Identify (Risk)
+GOV-04,ISO 27019,Risk management
+GOV-04,Dubai DESC ISR,Risk management
+GOV-05,IEC 62443,2-1 awareness & training
+GOV-05,NIST CSF,Protect (Awareness & Training)
+GOV-05,ISO 27019,Training & awareness
+GOV-05,Dubai DESC ISR,Awareness & training
+ID-01,IEC 62443,3-2 asset inventory
+ID-01,NIST CSF,Identify (Asset Mgmt)
+ID-01,ISO 27019,Asset management
+ID-01,Dubai DESC ISR,Asset management
+ID-02,IEC 62443,3-2 zones & conduits
+ID-02,NIST CSF,Protect (Network Segmentation)
+ID-02,ISO 27019,Network segregation
+ID-02,Dubai DESC ISR,Network segmentation
+ID-03,IEC 62443,3-2 SL-T targets
+ID-03,NIST CSF,Identify (Risk/Impact)
+ID-03,ISO 27019,Security levels/targets
+ID-03,Dubai DESC ISR,Security levels
+PR-AC-01,IEC 62443,3-3 SR1/2 access control
+PR-AC-01,NIST CSF,Protect (Access Control)
+PR-AC-01,ISO 27019,Access control
+PR-AC-01,Dubai DESC ISR,Identity & access
+PR-AC-02,IEC 62443,2-4 remote support controls
+PR-AC-02,NIST CSF,Protect (Remote Access)
+PR-AC-02,ISO 27019,Remote maintenance
+PR-AC-02,Dubai DESC ISR,Remote access
+PR-NA-01,IEC 62443,3-3 SR5 network segmentation
+PR-NA-01,NIST CSF,Protect (Network Segmentation)
+PR-NA-01,ISO 27019,Network segregation
+PR-NA-01,Dubai DESC ISR,Network security
+PR-MA-01,IEC 62443,27019 ops maintenance alignment
+PR-MA-01,NIST CSF,Protect (Maintenance)
+PR-MA-01,ISO 27019,Maintenance & patching
+PR-MA-01,Dubai DESC ISR,Vulnerability/Patching
+PR-SC-01,IEC 62443,3-3 SR3 system integrity
+PR-SC-01,NIST CSF,Protect (Configuration Mgmt)
+PR-SC-01,ISO 27019,Configuration management
+PR-SC-01,Dubai DESC ISR,Configuration mgmt
+PR-DM-01,IEC 62443,2-1 removable media control
+PR-DM-01,NIST CSF,Protect (Data/Device Mgmt)
+PR-DM-01,ISO 27019,Media handling
+PR-DM-01,Dubai DESC ISR,Removable media
+PR-CR-01,IEC 62443,3-3 SR4 communications & crypto
+PR-CR-01,NIST CSF,Protect (Data Security)
+PR-CR-01,ISO 27019,Cryptographic controls
+PR-CR-01,Dubai DESC ISR,Encryption/TLS
+PR-SU-01,IEC 62443,2-4 supplier requirements
+PR-SU-01,NIST CSF,Govern (Supply Chain)
+PR-SU-01,ISO 27019,Supplier security
+PR-SU-01,Dubai DESC ISR,Third-party management
+DE-MON-01,IEC 62443,3-3 SR6 monitoring
+DE-MON-01,NIST CSF,Detect
+DE-MON-01,ISO 27019,Monitoring
+DE-MON-01,Dubai DESC ISR,Monitoring & baselines
+DE-MON-02,IEC 62443,3-3 SR7 event logging
+DE-MON-02,NIST CSF,Detect (Security Monitoring)
+DE-MON-02,ISO 27019,Logging & monitoring
+DE-MON-02,Dubai DESC ISR,Logging & SIEM
+DE-AN-01,IEC 62443,3-3 SR6/7 policy enforcement
+DE-AN-01,NIST CSF,Detect (Anomalies & Events)
+DE-AN-01,ISO 27019,Anomaly detection
+DE-AN-01,Dubai DESC ISR,Detection rules
+RS-IR-01,IEC 62443,2-1 incident response
+RS-IR-01,NIST CSF,Respond
+RS-IR-01,ISO 27019,Incident response
+RS-IR-01,Dubai DESC ISR,Incident response
+RS-IR-02,IEC 62443,2-1 incident handling
+RS-IR-02,NIST CSF,Respond (Analysis & Mitigation)
+RS-IR-02,ISO 27019,Incident handling & RCA
+RS-IR-02,Dubai DESC ISR,Incident handling
+RS-EX-01,IEC 62443,2-1 exceptions/change mgmt
+RS-EX-01,NIST CSF,Govern (Risk/Policy exceptions)
+RS-EX-01,ISO 27019,Change management
+RS-EX-01,Dubai DESC ISR,Exceptions & MoC
+RC-BK-01,IEC 62443,2-1 backup & recovery
+RC-BK-01,NIST CSF,Recover (Recovery Planning)
+RC-BK-01,ISO 27019,Backup & restoration
+RC-BK-01,Dubai DESC ISR,Backups
+RC-DR-01,IEC 62443,2-1 disaster recovery tests
+RC-DR-01,NIST CSF,Recover (Improvements)
+RC-DR-01,ISO 27019,Disaster recovery testing
+RC-DR-01,Dubai DESC ISR,Restore drills
+RC-CO-01,IEC 62443,3-3 SR3 configuration mgmt
+RC-CO-01,NIST CSF,Protect/Recover (Configuration)
+RC-CO-01,ISO 27019,Configuration/version control
+RC-CO-01,Dubai DESC ISR,Config versioning
+MV-01,IEC 62443,2-1 governance alignment
+MV-01,NIST CSF,Govern
+MV-01,ISO 27019,Operations governance
+MV-01,Dubai DESC ISR,Maritime SMS
+MV-02,IEC 62443,2-1 change & safety coord
+MV-02,NIST CSF,Protect (Change Mgmt)
+MV-02,ISO 27019,Operational coordination
+MV-02,Dubai DESC ISR,Safety integration

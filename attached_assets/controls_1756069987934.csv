@@ -1,0 +1,28 @@
+control_id,title,description,owner_role,review_cadence_days,evidence_required
+GOV-01,CSMS Charter,"Documented program charter covering scope, responsibilities, and objectives for OT security.",Admin,365,Signed charter PDF
+GOV-02,Roles & RBAC Matrix,Defined roles and least-privilege access matrix for all personas.,Admin,365,RBAC matrix; approval records
+GOV-03,Policy Set,"Published policies: Acceptable Use, Remote Access, Removable Media, Backups.",Admin,365,Policy PDFs; review log
+GOV-04,Risk Method & Register,Methodology based on zones/conduits and up-to-date risk register.,Admin,180,Risk register export
+GOV-05,Training & Drills Plan,Role-based training plan and IR tabletop schedule with completions.,Admin,365,Training matrix; tabletop minutes
+ID-01,Asset Inventory (OT),Complete list of OT assets with vendor/model/firmware and criticality.,Engineer,90,Inventory CSV export
+ID-02,Zones & Conduits,Defined segmentation with allowlist matrix per conduit.,Engineer,180,Diagram; allowlist matrix
+ID-03,Zone SL-T Targets,Security level targets defined per zone and approved.,Admin,365,SL-T table; approvals
+PR-AC-01,Strong Auth & RBAC,"Enforce strong auth, MFA as appropriate, and RBAC on the platform and remote access.",Admin,90,Auth config screenshots
+PR-AC-02,Remote Access Control,Vendor access via bastion with MFA and session logging.,Engineer,90,Bastion logs; vendor session records
+PR-NA-01,Segmentation & Allow-lists,Firewall and conduit allowlists enforced for OT protocols.,Engineer,90,Ruleset export; allowlist matrix
+PR-MA-01,Patch & Maintenance Windows,Planned patch windows for HMIs/servers with rollback proof.,Engineer,90,Patch campaign evidence
+PR-SC-01,Secure Config Baselines,Backups and versioning of ASA/switch/PLC/HMI configs and hashes.,Engineer,90,Config backups; hash list
+PR-DM-01,Removable Media Control,USB hygiene gateway in place with monthly reports.,Engineer,90,Gateway policy; monthly report
+PR-CR-01,Crypto & TLS,TLS/mTLS for services and collector links; certificate inventory.,Admin,180,TLS settings; cert list
+PR-SU-01,Supplier Controls,Supplier onboarding/attestations and access management (62443-2-4).,Admin,180,Attestation; access log
+DE-MON-01,Baseline Drift Monitoring,"Automated drift detection against conduit allowlists, weekly review.",Analyst,30,Drift report & decisions
+DE-MON-02,Event/Log Collection to SIEM,Forward logs/events to SIEM with correlation.,Analyst,30,SIEM sample; timestamps
+DE-AN-01,Policy Engine Active,"Seed rules enabled: new asset, protocol violation, after-hours, firmware/hash, external→DMZ, USB stub.",Analyst,30,Event IDs last 30 days
+RS-IR-01,Incident Runbooks & On-call,IR playbooks and on-call rota maintained.,Admin,180,Runbook PDF; on-call list
+RS-IR-02,Incident Handling & RCA,Incidents tracked end-to-end with RCA and lessons learned.,Analyst,180,Incident timeline; RCA
+RS-EX-01,Exceptions via MoC,All policy exclusions require time-boxed exception with mitigation.,Engineer,90,Approved exception
+RC-BK-01,Backups & Daily Success,Nightly DB/evidence backups with retained logs and integrity checks.,Engineer,1,Backup log; sample file
+RC-DR-01,Quarterly Restore Drill,Quarterly restore to temp environment with PASS/FAIL result.,Engineer,90,Drill output; steps
+RC-CO-01,Configuration Versioning,Track changes; diffs and rollback capability for configs.,Engineer,90,Change diffs; rollback
+MV-01,Cyber in Safety Management System,Cyber risk integrated into the vessel/company SMS (IMO).,Admin,365,SMS procedure; approval
+MV-02,OT Change Coord. with Safety,MoC linked to Permit-to-Work and safety coordination.,Admin,180,MoC/PTW linkage evidence

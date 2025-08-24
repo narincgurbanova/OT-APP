@@ -256,11 +256,21 @@ export class PostgreSQLStorage implements IStorage {
 
   async listControls(frameworkId?: string): Promise<schema.Control[]> {
     if (frameworkId) {
+      // Get controls mapped to this framework
+      const mappings = await db.select({
+        controlId: schema.control_framework_map.control_id
+      })
+      .from(schema.control_framework_map)
+      .where(eq(schema.control_framework_map.framework_id, frameworkId));
+      
+      const controlIds = mappings.map(m => m.controlId);
+      if (controlIds.length === 0) return [];
+      
       return db.select().from(schema.controls)
-        .where(eq(schema.controls.framework_id, frameworkId))
-        .orderBy(desc(schema.controls.created_at));
+        .where(sql`${schema.controls.id} = ANY(${controlIds})`)
+        .orderBy(asc(schema.controls.control_id));
     }
-    return db.select().from(schema.controls).orderBy(desc(schema.controls.created_at));
+    return db.select().from(schema.controls).orderBy(asc(schema.controls.control_id));
   }
 
   async createControl(control: schema.InsertControl): Promise<schema.Control> {
@@ -468,9 +478,19 @@ export class PostgreSQLStorage implements IStorage {
 
   // Reporting helpers
   async getControlsForFramework(frameworkId: string): Promise<schema.Control[]> {
+    // Get controls mapped to this framework
+    const mappings = await db.select({
+      controlId: schema.control_framework_map.control_id
+    })
+    .from(schema.control_framework_map)
+    .where(eq(schema.control_framework_map.framework_id, frameworkId));
+    
+    const controlIds = mappings.map(m => m.controlId);
+    if (controlIds.length === 0) return [];
+    
     return db.select().from(schema.controls)
-      .where(eq(schema.controls.framework_id, frameworkId))
-      .orderBy(schema.controls.code);
+      .where(sql`${schema.controls.id} = ANY(${controlIds})`)
+      .orderBy(asc(schema.controls.control_id));
   }
 
   async getHighRisks(siteId?: string): Promise<schema.Risk[]> {
@@ -696,6 +716,11 @@ export class PostgreSQLStorage implements IStorage {
     return result[0];
   }
 
+  async createControlEvidence(evidence: schema.InsertControlEvidence): Promise<schema.ControlEvidence> {
+    const result = await db.insert(schema.control_evidence).values(evidence).returning();
+    return result[0];
+  }
+
   async listControlFrameworkMaps(frameworkId?: string): Promise<schema.ControlFrameworkMap[]> {
     if (frameworkId) {
       return db.select().from(schema.control_framework_map)
@@ -729,7 +754,7 @@ export class PostgreSQLStorage implements IStorage {
   }
 
   // Compliance Metrics implementation
-  async getFrameworkSummary(frameworkId: string): Promise<{
+  async getFrameworkSummary(frameworkSlug: string): Promise<{
     totalControls: number;
     implemented: number;
     planned: number;
@@ -739,12 +764,30 @@ export class PostgreSQLStorage implements IStorage {
     evidenceCoveragePercent: number;
     reviewsOnTimePercent: number;
   }> {
+    // Get framework by slug first
+    const framework = await db.select().from(schema.frameworks)
+      .where(eq(schema.frameworks.slug, frameworkSlug))
+      .limit(1);
+    
+    if (framework.length === 0) {
+      return {
+        totalControls: 0,
+        implemented: 0,
+        planned: 0,
+        exceptions: 0,
+        notApplicable: 0,
+        implementedPercent: 0,
+        evidenceCoveragePercent: 0,
+        reviewsOnTimePercent: 0
+      };
+    }
+
     // Get all controls mapped to this framework
     const mappedControls = await db.select({
       controlId: schema.control_framework_map.control_id
     })
     .from(schema.control_framework_map)
-    .where(eq(schema.control_framework_map.framework_id, frameworkId));
+    .where(eq(schema.control_framework_map.framework_id, framework[0].id));
 
     const controlIds = mappedControls.map(m => m.controlId);
     
@@ -764,7 +807,6 @@ export class PostgreSQLStorage implements IStorage {
     // Get control status counts
     const controls = await db.select({
       status: schema.controls.status,
-      applicability: schema.controls.applicability,
       nextReviewAt: schema.controls.next_review_at
     })
     .from(schema.controls)
@@ -772,9 +814,9 @@ export class PostgreSQLStorage implements IStorage {
 
     const totalControls = controls.length;
     const implemented = controls.filter(c => c.status === 'implemented').length;
-    const planned = controls.filter(c => c.status === 'not_implemented' || c.status === 'planned').length;
-    const exceptions = controls.filter(c => c.applicability === 'exception').length;
-    const notApplicable = controls.filter(c => c.applicability === 'not_applicable').length;
+    const planned = controls.filter(c => c.status === 'planned').length;
+    const exceptions = controls.filter(c => c.status === 'exception').length;
+    const notApplicable = controls.filter(c => c.status === 'not_applicable').length;
 
     // Calculate implementation percentage (excluding non-applicable)
     const applicableControls = totalControls - notApplicable;

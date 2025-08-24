@@ -12,6 +12,8 @@ import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
 import { handleMetrics } from "./metrics";
+import * as schema from "../shared/schema";
+import { eq, sql } from "drizzle-orm";
 
 // Configure multer for file uploads
 const upload = multer({
@@ -197,43 +199,144 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Framework seed endpoint
+  // Framework seed endpoint with UPSERT by slug
   app.post("/api/frameworks/seed", authenticateToken, requireRole(['admin']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
     try {
+      // First clean up duplicates and add slugs
+      const db = (storage as any).db;
+      
+      // Delete existing frameworks to clean up duplicates
+      await db.delete(schema.frameworks);
+      
       const frameworks = [
-        { code: "IEC62443", name: "IEC 62443", description: "Industrial automation and control systems security standard", version: "2018" },
-        { code: "NIST_CSF", name: "NIST Cybersecurity Framework", description: "Framework for improving critical infrastructure cybersecurity", version: "2.0" },
-        { code: "ISO27019", name: "ISO/IEC 27019", description: "Information security controls for the energy utility industry", version: "2017" },
-        { code: "DUBAI_DESC_ISR", name: "Dubai DESC ISR", description: "Dubai Electricity and Water Authority Information Security Requirements", version: "2023" }
+        { code: "IEC62443", slug: "iec-62443", name: "IEC 62443", description: "Industrial automation and control systems security standard", version: "2018" },
+        { code: "NIST_CSF", slug: "nist-csf", name: "NIST Cybersecurity Framework", description: "Framework for improving critical infrastructure cybersecurity", version: "2.0" },
+        { code: "ISO27019", slug: "iso-27019", name: "ISO/IEC 27019", description: "Information security controls for the energy utility industry", version: "2017" },
+        { code: "DUBAI_DESC_ISR", slug: "desc-isr", name: "Dubai DESC ISR", description: "Dubai Electricity and Water Authority Information Security Requirements", version: "2023" }
       ];
 
       const created = [];
       for (const framework of frameworks) {
         try {
-          const existing = await storage.listFrameworks();
-          const exists = existing.find(f => f.code === framework.code);
-          if (!exists) {
+          // UPSERT by slug
+          const existing = await db.select().from(schema.frameworks).where(eq(schema.frameworks.slug, framework.slug));
+          if (existing.length === 0) {
             const result = await storage.createFramework(framework);
             created.push(result);
           }
         } catch (e) {
-          console.warn(`Framework ${framework.code} may already exist`);
+          console.warn(`Framework ${framework.slug} may already exist`);
         }
       }
 
       res.json({ message: `Seeded ${created.length} frameworks`, frameworks: created });
     } catch (error) {
+      console.error('Seed error:', error);
       res.status(500).json({ error: "Failed to seed frameworks" });
     }
   });
 
-  // Framework summary with compliance metrics
-  app.get("/api/frameworks/:id/summary", authenticateToken, async (req: AuthenticatedRequest, res) => {
+  // Framework summary with compliance metrics (by slug)
+  app.get("/api/frameworks/:slug/summary", authenticateToken, async (req: AuthenticatedRequest, res) => {
     try {
-      const summary = await storage.getFrameworkSummary(req.params.id);
+      const summary = await storage.getFrameworkSummary(req.params.slug);
       res.json(summary);
     } catch (error) {
       res.status(500).json({ error: "Failed to get framework summary" });
+    }
+  });
+
+  // Controls and mappings import endpoints
+  app.post("/api/controls/import", authenticateToken, requireRole(['admin']), upload.single('file'), async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No file uploaded" });
+      }
+
+      const csvContent = await fs.readFile(req.file.path, 'utf-8');
+      const lines = csvContent.trim().split('\n');
+      const headers = lines[0].split(',');
+      
+      let created = 0;
+      for (let i = 1; i < lines.length; i++) {
+        const values = lines[i].split(',');
+        const control = {
+          control_id: values[0],
+          title: values[1],
+          description: values[2],
+          owner_role: values[3],
+          review_cadence_days: parseInt(values[4]) || 90,
+          evidence_required: values[5],
+          status: 'planned'
+        };
+
+        try {
+          await storage.createControl(control);
+          created++;
+        } catch (e) {
+          console.warn(`Control ${control.control_id} may already exist`);
+        }
+      }
+
+      res.json({ message: `Imported ${created} controls`, created });
+    } catch (error) {
+      console.error('Import error:', error);
+      res.status(500).json({ error: "Failed to import controls" });
+    }
+  });
+
+  app.post("/api/control-mappings/import", authenticateToken, requireRole(['admin']), upload.single('file'), async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No file uploaded" });
+      }
+
+      const csvContent = await fs.readFile(req.file.path, 'utf-8');
+      const lines = csvContent.trim().split('\n');
+      
+      // Get framework slug mappings
+      const frameworkSlugs: Record<string, string> = {
+        'IEC 62443': 'iec-62443',
+        'NIST CSF': 'nist-csf', 
+        'ISO 27019': 'iso-27019',
+        'Dubai DESC ISR': 'desc-isr'
+      };
+
+      let created = 0;
+      for (let i = 1; i < lines.length; i++) {
+        const values = lines[i].split(',');
+        const controlId = values[0];
+        const frameworkName = values[1];
+        const reference = values[2];
+        
+        const frameworkSlug = frameworkSlugs[frameworkName];
+        if (!frameworkSlug) continue;
+
+        // Get framework ID by slug
+        const db = (storage as any).db;
+        const frameworks = await db.select().from(schema.frameworks).where(eq(schema.frameworks.slug, frameworkSlug));
+        if (frameworks.length === 0) continue;
+
+        // Get control ID
+        const controls = await db.select().from(schema.controls).where(eq(schema.controls.control_id, controlId));
+        if (controls.length === 0) continue;
+
+        try {
+          await storage.createControlFrameworkMap({
+            control_id: controls[0].id,
+            framework_id: frameworks[0].id,
+            reference
+          });
+          created++;
+        } catch (e) {
+          console.warn(`Mapping for ${controlId} -> ${frameworkSlug} may already exist`);
+        }
+      }
+
+      res.json({ message: `Imported ${created} control mappings`, created });
+    } catch (error) {
+      console.error('Import error:', error);
+      res.status(500).json({ error: "Failed to import control mappings" });
     }
   });
 
@@ -268,14 +371,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const fileBuffer = await fs.readFile(req.file.path);
       const sha256 = crypto.createHash('sha256').update(fileBuffer).digest('hex');
 
-      const evidence = await storage.createControlEvidence({
-        control_id: req.params.id,
+      // First create evidence vault entry
+      const vault = await storage.createEvidenceVault({
         site_id: req.body.site_id,
-        evidence_uri: req.file.path,
+        filename: req.file.filename,
+        original_filename: req.file.originalname,
+        file_path: req.file.path,
         sha256,
         file_size: req.file.size,
         mime_type: req.file.mimetype,
-        added_by: req.user!.id
+        uploaded_by: req.user!.id
+      });
+
+      // Then link to control
+      const evidence = await storage.createControlEvidence({
+        control_id: req.params.id,
+        evidence_id: vault.id
       });
 
       res.json({ 
@@ -310,12 +421,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const fileBuffer = await fs.readFile(req.file.path);
       const sha256 = crypto.createHash('sha256').update(fileBuffer).digest('hex');
 
-      await storage.saveEvidence({
+      await storage.createEvidenceVault({
         site_id: req.body.site_id,
         filename: req.file.filename,
         original_filename: req.file.originalname,
         file_path: req.file.path,
-        evidence_uri: req.file.path,
         sha256,
         file_size: req.file.size,
         mime_type: req.file.mimetype,
@@ -598,7 +708,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ message: "Database seeded successfully" });
     } catch (error) {
       console.error("Seeding error:", error);
-      res.status(500).json({ error: "Seeding failed", details: error.message });
+      res.status(500).json({ error: "Seeding failed", details: error instanceof Error ? error.message : "Unknown error" });
     }
   });
 
@@ -609,7 +719,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ message: "Flow data ingested successfully" });
     } catch (error) {
       console.error("Flow ingestion error:", error);
-      res.status(500).json({ error: "Flow ingestion failed", details: error.message });
+      res.status(500).json({ error: "Flow ingestion failed", details: error instanceof Error ? error.message : "Unknown error" });
     }
   });
 

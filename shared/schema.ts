@@ -82,6 +82,7 @@ export const frameworks = pgTable("frameworks", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
   code: text("code").notNull().unique(),
+  slug: text("slug").notNull().unique(),
   description: text("description"),
   version: text("version"),
   created_at: timestamp("created_at").notNull().default(sql`now()`)
@@ -90,16 +91,15 @@ export const frameworks = pgTable("frameworks", {
 // Controls
 export const controls = pgTable("controls", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  framework_id: varchar("framework_id").notNull().references(() => frameworks.id, { onDelete: "cascade" }),
-  code: text("code").notNull(),
+  control_id: text("control_id").notNull().unique(), // e.g. GOV-01, PR-AC-01
   title: text("title").notNull(),
   description: text("description").notNull(),
-  owner: text("owner"),
-  applicability: text("applicability").notNull().default("applicable"),
+  owner_role: text("owner_role"), // Admin, Engineer, Analyst
   review_cadence_days: integer("review_cadence_days").notNull().default(90),
+  evidence_required: text("evidence_required"),
   last_review_at: timestamp("last_review_at"),
   next_review_at: timestamp("next_review_at"),
-  status: text("status").notNull().default("not_implemented"), // not_implemented, partially_implemented, implemented
+  status: text("status").notNull().default("planned"), // planned, implemented, exception, not_applicable
   created_at: timestamp("created_at").notNull().default(sql`now()`)
 });
 
