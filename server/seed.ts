@@ -57,14 +57,16 @@ export async function seedDatabase() {
     console.log("Creating sites...");
     const serpentinaSite = await storage.createSite({
       name: "Serpentina FPSO",
+      slug: "serpentina-fpso",
       description: "Offshore floating production storage and offloading unit",
       location: "Equatorial Guinea - Block O",
       timezone: "Africa/Malabo"
     });
     
     const jadeSite = await storage.createSite({
-      name: "Jade Onshore Facility", 
-      description: "Onshore processing and export terminal",
+      name: "Jade Offshore Facility", 
+      slug: "jade-offshore",
+      description: "Offshore processing and export terminal",
       location: "Equatorial Guinea - Jade Terminal",
       timezone: "Africa/Malabo"
     });
@@ -164,10 +166,10 @@ export async function seedDatabase() {
     // 6. Create frameworks
     console.log("Creating compliance frameworks...");
     const frameworks = [
-      { name: "IEC 62443", code: "IEC62443", description: "Industrial cybersecurity framework", version: "4.0" },
-      { name: "NIST CSF", code: "NISTCSF", description: "NIST Cybersecurity Framework", version: "2.0" },
-      { name: "ISO 27019", code: "ISO27019", description: "Energy utility information security", version: "2017" },
-      { name: "Dubai DESC ISR", code: "DESCISR", description: "Dubai Electricity & Water Authority Information Security Requirements", version: "2023" }
+      { name: "IEC 62443", code: "IEC62443", slug: "iec-62443", description: "Industrial cybersecurity framework", version: "4.0" },
+      { name: "NIST CSF", code: "NISTCSF", slug: "nist-csf", description: "NIST Cybersecurity Framework", version: "2.0" },
+      { name: "ISO 27019", code: "ISO27019", slug: "iso-27019", description: "Energy utility information security", version: "2017" },
+      { name: "Dubai DESC ISR", code: "DESCISR", slug: "desc-isr", description: "Dubai Electricity & Water Authority Information Security Requirements", version: "2023" }
     ];
 
     for (const frameworkInfo of frameworks) {
@@ -263,7 +265,7 @@ export async function seedDatabase() {
     console.log("Viewer: viewer@local / Viewer!123");
     console.log("\n🏭 Sites Created:");
     console.log("- Serpentina FPSO (Africa/Malabo timezone)");
-    console.log("- Jade Onshore Facility (Africa/Malabo timezone)");
+    console.log("- Jade Offshore Facility (Africa/Malabo timezone)");
     console.log("\n🔒 Security policies enabled and ready for flow ingestion");
 
   } catch (error) {

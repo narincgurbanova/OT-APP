@@ -31,6 +31,7 @@ export const users = pgTable("users", {
 export const sites = pgTable("sites", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
+  slug: text("slug").notNull().unique(),
   description: text("description"),
   location: text("location"),
   timezone: text("timezone").notNull().default("UTC"),
