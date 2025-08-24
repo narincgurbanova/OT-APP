@@ -57,15 +57,7 @@ export default function EvidencePage() {
   // Upload mutation
   const uploadMutation = useMutation({
     mutationFn: async (formData: FormData) => {
-      const response = await fetch("/api/evidence", {
-        method: "POST",
-        body: formData,
-        credentials: "include",
-      });
-      if (!response.ok) {
-        throw new Error("Upload failed");
-      }
-      return response.json();
+      return apiRequest("/api/evidence", "POST", formData);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/evidence"] });

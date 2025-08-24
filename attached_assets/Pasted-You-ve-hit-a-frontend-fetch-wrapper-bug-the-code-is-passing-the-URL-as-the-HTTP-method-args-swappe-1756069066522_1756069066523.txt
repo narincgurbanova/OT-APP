@@ -1,0 +1,97 @@
+You’ve hit a frontend fetch wrapper bug: the code is passing the URL as the HTTP method (args swapped), so the browser throws:
+
+Failed to execute 'fetch': '/api/evidence?...' is not a valid HTTP method
+
+Here’s a paste-ready message for Replit to fix it cleanly.
+
+Please fix Evidence Vault fetch: wrong method/URL argument order + FormData support
+
+Symptoms
+
+Console error: “Failed to execute 'fetch' on 'Window': '/api/evidence?...' is not a valid HTTP method.”
+
+Stack points to client/src/lib/queryClient.ts and pages/evidence.tsx.
+
+Root cause
+Our wrapper apiRequest expects (url, method, data), but some calls use (method, url, data). As a result, method becomes '/api/evidence?...'.
+
+Fix (A) – Standardize wrapper and support FormData
+
+// client/src/lib/queryClient.ts
+export async function apiRequest<T = any>(
+  url: string,
+  method: 'GET'|'POST'|'PUT'|'DELETE'|'PATCH' = 'GET',
+  data?: any
+): Promise<T> {
+  const opts: RequestInit = {
+    method,
+    credentials: 'include',
+    headers: {}
+  };
+
+  if (data !== undefined) {
+    if (data instanceof FormData) {
+      // Let the browser set the multipart boundary
+      opts.body = data;
+    } else {
+      (opts.headers as Record<string,string>)['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(data);
+    }
+  }
+
+  const res = await fetch(url, opts);
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`HTTP ${res.status} ${res.statusText} for ${url} :: ${text}`);
+  }
+  const ct = res.headers.get('content-type') || '';
+  return ct.includes('application/json') ? (await res.json()) : (await res.text() as any);
+}
+
+
+Fix (B) – Correct the callers (Evidence page)
+
+// client/src/pages/evidence.tsx (or src/pages/EvidenceVaultPage.tsx)
+import { apiRequest } from '@/lib/queryClient';
+
+// LIST (GET)
+const list = await apiRequest(`/api/evidence?site_id=${encodeURIComponent(siteId)}`, 'GET');
+
+// UPLOAD (POST multipart)
+const form = new FormData();
+form.append('file', file);
+form.append('site_id', siteId);
+await apiRequest('/api/evidence/upload', 'POST', form);
+
+// (If there is a delete)
+// await apiRequest(`/api/evidence/${id}`, 'DELETE');
+
+
+Search the project for any usages like apiRequest('GET', '/api/...') and swap to apiRequest('/api/...','GET').
+
+Optional guard (to be extra safe)
+Add a tiny runtime check to auto-correct accidental arg order (not required if we fix callers, but helpful):
+
+export function safeApiRequest<T=any>(a: any, b?: any, c?: any) {
+  // If first arg looks like method and second like URL, swap.
+  const methods = new Set(['GET','POST','PUT','DELETE','PATCH']);
+  if (typeof a === 'string' && methods.has(a) && typeof b === 'string' && b.startsWith('/')) {
+    return apiRequest<T>(b, a as any, c);
+  }
+  return apiRequest<T>(a, b, c);
+}
+
+
+Then call safeApiRequest everywhere until all callers are corrected.
+
+Acceptance criteria
+
+Navigating to /evidence loads without overlay errors.
+
+Network tab shows a GET to /api/evidence?site_id=<uuid> (200 OK).
+
+Uploading a file issues a POST multipart to /api/evidence/upload (201/200), and the new row appears.
+
+No console errors like “not a valid HTTP method”.
+
+All other API calls using the wrapper behave correctly (spot-check Events, Policies, Risk pages).

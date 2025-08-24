@@ -7,20 +7,35 @@ async function throwIfResNotOk(res: Response) {
   }
 }
 
-export async function apiRequest(
-  method: string,
+export async function apiRequest<T = any>(
   url: string,
-  data?: unknown | undefined,
-): Promise<Response> {
-  const res = await fetch(url, {
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' = 'GET',
+  data?: any
+): Promise<T> {
+  const opts: RequestInit = {
     method,
-    headers: data ? { "Content-Type": "application/json" } : {},
-    body: data ? JSON.stringify(data) : undefined,
-    credentials: "include",
-  });
+    credentials: 'include',
+    headers: {}
+  };
 
-  await throwIfResNotOk(res);
-  return res;
+  if (data !== undefined) {
+    if (data instanceof FormData) {
+      // Let the browser set the multipart boundary
+      opts.body = data;
+    } else {
+      (opts.headers as Record<string, string>)['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(data);
+    }
+  }
+
+  const res = await fetch(url, opts);
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`HTTP ${res.status} ${res.statusText} for ${url} :: ${text}`);
+  }
+  
+  const contentType = res.headers.get('content-type') || '';
+  return contentType.includes('application/json') ? (await res.json()) : (await res.text() as any);
 }
 
 type UnauthorizedBehavior = "returnNull" | "throw";
