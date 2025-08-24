@@ -1,0 +1,93 @@
+Please populate “Frameworks & Controls” and enable compliance scoring
+
+A. Data model & endpoints
+
+Ensure we have: frameworks, controls, control_framework_map, control_evidence, control_reviews.
+
+Add endpoints (RBAC enforced; all writes audited):
+
+POST /api/frameworks/seed – create these 4 frameworks if missing: IEC 62443, NIST CSF, ISO 27019, Dubai DESC ISR.
+
+POST /api/controls/import – CSV upload (see format below).
+
+POST /api/control-mappings/import – CSV linking controls to frameworks.
+
+GET /api/frameworks/:id/summary – counts: total controls, Implemented/Planned/Exception/Not Applicable, evidence coverage %, on-time reviews %.
+
+PUT /api/controls/:id – set status (Implemented/Planned/Exception/N/A), owner, next_review_at, etc.
+
+POST /api/controls/:id/evidence – attach evidence (re-use Evidence Vault); show SHA-256 and link.
+
+B. UI
+
+On the Frameworks page, each card should show:
+
+X of Y controls, % Implemented, Evidence coverage %, Reviews on time %.
+
+Clicking a framework opens its control list with filters (status, owner, site, with/without evidence).
+
+Control detail page: fields, mappings, linked evidence, linked exceptions/MoC, next review date, “Add Evidence” button.
+
+C. Compliance math (per framework)
+
+Implemented % = Implemented ÷ (Implemented+Planned+Exception+N/A-excluded).
+
+Evidence coverage % = controls with ≥1 evidence ÷ total controls.
+
+Reviews on time % = controls with next_review_at > now() ÷ controls with a cadence.
+
+D. Seed data
+
+Import controls.csv and control_mappings.csv (attached below).
+
+Set default status = “Planned”, owner_role from CSV, cadence from CSV.
+
+E. Acceptance
+
+Framework cards show non-zero totals and percentages.
+
+Control list and detail pages fully functional; evidence attach works.
+
+CSV import/export available for controls and mappings.
+
+Compliance report pulls these metrics.
+
+2) Ready-made CSVs (download & import)
+
+controls.csv — 28 audit-ready OT controls (IDs, titles, descriptions, owner roles, review cadence, evidence needed).
+
+control_mappings.csv — crosswalk that maps each control to your four frameworks (IEC 62443, NIST CSF, ISO 27019, Dubai DESC ISR) with a reference label.
+
+Expected columns (importer should accept this)
+
+controls.csv
+
+control_id,title,description,owner_role,review_cadence_days,evidence_required
+GOV-01,CSMS Charter,Documented program charter...,Admin,365,Signed charter PDF
+...
+MV-02,OT Change Coord. with Safety,MoC linked to PTW...,Admin,180,MoC/PTW linkage evidence
+
+
+control_mappings.csv
+
+control_id,framework,reference
+GOV-01,IEC 62443,2-1 CSMS governance
+GOV-01,NIST CSF,Govern
+GOV-01,ISO 27019,Policy & organization
+GOV-01,Dubai DESC ISR,Program governance
+...
+
+
+After importing, the Framework cards should show 28 controls total spread across the four frameworks, with 0% implemented initially. As you mark controls “Implemented” and attach evidence, the percentages will rise.
+
+3) What I recommend you “use” day-to-day
+
+Treat these 28 controls as your core catalog.
+
+For Serpentina/Jade: set owner per control and a review date (auto-reminders).
+
+Attach real evidence (policies, SIEM screenshots, backups, restore drill outputs).
+
+Use Exceptions/MoC when a control is temporarily N/A.
+
+In reports, highlight: % Implemented, Evidence coverage, Reviews on time, and Zones meeting SL-T.

@@ -1,0 +1,31 @@
+control_id,title,description,owner_role,review_cadence_days,evidence_required
+GOV-01,CSMS Charter,Documented program charter establishing cybersecurity management system scope and authority,Admin,365,Signed charter PDF
+GOV-02,Risk Assessment Process,Formal process for identifying and assessing cybersecurity risks to OT systems,Engineer,180,Risk assessment methodology document
+GOV-03,Security Policies,Comprehensive cybersecurity policies covering OT environments,Admin,365,Policy document suite
+GOV-04,Incident Response Plan,Documented procedures for responding to cybersecurity incidents,Engineer,180,Incident response playbook
+GOV-05,Training & Awareness,Regular cybersecurity training program for OT personnel,Admin,180,Training records and materials
+NET-01,Network Segmentation,Implementation of network zones and conduits per IEC 62443,Engineer,90,Network diagrams and ACL configs
+NET-02,Remote Access Controls,Secure remote access procedures with multi-factor authentication,Engineer,90,VPN configs and access logs
+NET-03,Wireless Security,Controls for wireless networks in OT environments,Engineer,90,Wireless security assessment
+NET-04,Data Flow Monitoring,Continuous monitoring of data flows between network zones,Analyst,30,SIEM/IDS monitoring evidence
+NET-05,Firewall Management,Properly configured and managed firewalls between zones,Engineer,90,Firewall rule reviews
+ASS-01,Asset Inventory,Complete inventory of all OT assets with criticality classification,Analyst,90,Asset management database
+ASS-02,Vulnerability Management,Regular vulnerability scanning and patch management,Engineer,30,Vulnerability scan reports
+ASS-03,Configuration Management,Secure baseline configurations for all OT systems,Engineer,90,Configuration standards
+ASS-04,Change Control,Formal change management process for OT systems,Engineer,90,Change request records
+ASS-05,Backup & Recovery,Regular backups and tested recovery procedures,Engineer,90,Backup verification reports
+OPS-01,System Monitoring,24/7 monitoring of OT system health and security,Analyst,30,SOC monitoring reports
+OPS-02,Maintenance Procedures,Secure maintenance procedures for OT equipment,Engineer,180,Maintenance protocols
+OPS-03,Physical Security,Physical protection of critical OT infrastructure,Admin,180,Physical security assessment
+OPS-04,Supply Chain Security,Cybersecurity requirements for OT suppliers and vendors,Admin,365,Supplier security assessments
+OPS-05,Business Continuity,Plans for maintaining operations during cyber incidents,Admin,365,BCP testing reports
+COM-01,Regulatory Compliance,Compliance with applicable cybersecurity regulations,Admin,365,Compliance audit reports
+COM-02,Third-Party Assessments,Independent security assessments of OT systems,Admin,365,Penetration test reports
+COM-03,Management Reporting,Regular cybersecurity reporting to executive management,Admin,90,Executive dashboards
+SEC-01,Identity Management,Proper user identification and authentication controls,Engineer,90,IAM system configuration
+SEC-02,Access Control,Role-based access controls for OT systems,Engineer,90,Access control matrix
+SEC-03,Encryption Standards,Use of appropriate encryption for data protection,Engineer,180,Encryption implementation guide
+SEC-04,Security Testing,Regular security testing of OT applications and systems,Engineer,180,Security test results
+SEC-05,Data Protection,Controls for protecting sensitive OT data,Engineer,180,Data classification scheme
+MV-01,Safety Integration,Integration of cybersecurity with functional safety systems,Admin,365,Safety-security integration plan
+MV-02,OT Change Coord. with Safety,MoC linked to PTW and safety systems coordination,Admin,180,MoC/PTW linkage evidence

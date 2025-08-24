@@ -103,6 +103,17 @@ export const controls = pgTable("controls", {
   created_at: timestamp("created_at").notNull().default(sql`now()`)
 });
 
+// Control Framework Map (many-to-many mapping)
+export const control_framework_map = pgTable("control_framework_map", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  control_id: varchar("control_id").notNull().references(() => controls.id, { onDelete: "cascade" }),
+  framework_id: varchar("framework_id").notNull().references(() => frameworks.id, { onDelete: "cascade" }),
+  reference: text("reference"), // e.g., "2-1 CSMS governance" for IEC 62443
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+}, (table) => ({
+  uniqueMapping: index("control_framework_unique_idx").on(table.control_id, table.framework_id),
+}));
+
 // Control Evidence
 export const control_evidence = pgTable("control_evidence", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -114,6 +125,19 @@ export const control_evidence = pgTable("control_evidence", {
   mime_type: text("mime_type"),
   added_by: varchar("added_by").notNull().references(() => users.id),
   added_at: timestamp("added_at").notNull().default(sql`now()`)
+});
+
+// Control Reviews (periodic assessments)
+export const control_reviews = pgTable("control_reviews", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  control_id: varchar("control_id").notNull().references(() => controls.id, { onDelete: "cascade" }),
+  site_id: varchar("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+  reviewed_by: varchar("reviewed_by").notNull().references(() => users.id),
+  review_date: timestamp("review_date").notNull().default(sql`now()`),
+  findings: text("findings"),
+  recommendations: text("recommendations"),
+  next_review_date: timestamp("next_review_date"),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
 });
 
 // Risks
@@ -418,6 +442,10 @@ export type Control = typeof controls.$inferSelect;
 export type InsertControl = typeof controls.$inferInsert;
 export type ControlEvidence = typeof control_evidence.$inferSelect;
 export type InsertControlEvidence = typeof control_evidence.$inferInsert;
+export type ControlFrameworkMap = typeof control_framework_map.$inferSelect;
+export type InsertControlFrameworkMap = typeof control_framework_map.$inferInsert;
+export type ControlReview = typeof control_reviews.$inferSelect;
+export type InsertControlReview = typeof control_reviews.$inferInsert;
 export type Risk = typeof risks.$inferSelect;
 export type InsertRisk = typeof risks.$inferInsert;
 export type Vulnerability = typeof vulnerabilities.$inferSelect;
@@ -480,6 +508,14 @@ export const insertControlSchema = createInsertSchema(controls).omit({
 export const insertControlEvidenceSchema = createInsertSchema(control_evidence).omit({ 
   id: true, 
   added_at: true 
+});
+export const insertControlFrameworkMapSchema = createInsertSchema(control_framework_map).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertControlReviewSchema = createInsertSchema(control_reviews).omit({ 
+  id: true, 
+  created_at: true 
 });
 export const insertRiskSchema = createInsertSchema(risks).omit({ id: true, created_at: true });
 export const insertVulnerabilitySchema = createInsertSchema(vulnerabilities).omit({ 

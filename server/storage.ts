@@ -108,6 +108,27 @@ export interface IStorage {
   getJobHealth(jobName: string): Promise<schema.JobHealth | undefined>;
   listJobHealthByStatus(status: string): Promise<schema.JobHealth[]>;
 
+  // Control Framework Mappings
+  createControlFrameworkMap(mapping: schema.InsertControlFrameworkMap): Promise<schema.ControlFrameworkMap>;
+  listControlFrameworkMaps(frameworkId?: string): Promise<schema.ControlFrameworkMap[]>;
+  deleteControlFrameworkMap(controlId: string, frameworkId: string): Promise<void>;
+
+  // Control Reviews
+  createControlReview(review: schema.InsertControlReview): Promise<schema.ControlReview>;
+  listControlReviews(controlId?: string): Promise<schema.ControlReview[]>;
+
+  // Compliance Metrics
+  getFrameworkSummary(frameworkId: string): Promise<{
+    totalControls: number;
+    implemented: number;
+    planned: number;
+    exceptions: number;
+    notApplicable: number;
+    implementedPercent: number;
+    evidenceCoveragePercent: number;
+    reviewsOnTimePercent: number;
+  }>;
+
   // Reporting helpers
   getControlsForFramework(frameworkId: string): Promise<schema.Control[]>;
   getHighRisks(siteId?: string): Promise<schema.Risk[]>;
@@ -667,6 +688,124 @@ export class PostgreSQLStorage implements IStorage {
   async listJobHealthByStatus(status: string): Promise<schema.JobHealth[]> {
     return db.select().from(schema.job_health)
       .where(eq(schema.job_health.status, status));
+  }
+
+  // Control Framework Mappings implementation
+  async createControlFrameworkMap(mapping: schema.InsertControlFrameworkMap): Promise<schema.ControlFrameworkMap> {
+    const result = await db.insert(schema.control_framework_map).values(mapping).returning();
+    return result[0];
+  }
+
+  async listControlFrameworkMaps(frameworkId?: string): Promise<schema.ControlFrameworkMap[]> {
+    if (frameworkId) {
+      return db.select().from(schema.control_framework_map)
+        .where(eq(schema.control_framework_map.framework_id, frameworkId));
+    }
+    return db.select().from(schema.control_framework_map);
+  }
+
+  async deleteControlFrameworkMap(controlId: string, frameworkId: string): Promise<void> {
+    await db.delete(schema.control_framework_map)
+      .where(and(
+        eq(schema.control_framework_map.control_id, controlId),
+        eq(schema.control_framework_map.framework_id, frameworkId)
+      ));
+  }
+
+  // Control Reviews implementation
+  async createControlReview(review: schema.InsertControlReview): Promise<schema.ControlReview> {
+    const result = await db.insert(schema.control_reviews).values(review).returning();
+    return result[0];
+  }
+
+  async listControlReviews(controlId?: string): Promise<schema.ControlReview[]> {
+    if (controlId) {
+      return db.select().from(schema.control_reviews)
+        .where(eq(schema.control_reviews.control_id, controlId))
+        .orderBy(desc(schema.control_reviews.review_date));
+    }
+    return db.select().from(schema.control_reviews)
+      .orderBy(desc(schema.control_reviews.review_date));
+  }
+
+  // Compliance Metrics implementation
+  async getFrameworkSummary(frameworkId: string): Promise<{
+    totalControls: number;
+    implemented: number;
+    planned: number;
+    exceptions: number;
+    notApplicable: number;
+    implementedPercent: number;
+    evidenceCoveragePercent: number;
+    reviewsOnTimePercent: number;
+  }> {
+    // Get all controls mapped to this framework
+    const mappedControls = await db.select({
+      controlId: schema.control_framework_map.control_id
+    })
+    .from(schema.control_framework_map)
+    .where(eq(schema.control_framework_map.framework_id, frameworkId));
+
+    const controlIds = mappedControls.map(m => m.controlId);
+    
+    if (controlIds.length === 0) {
+      return {
+        totalControls: 0,
+        implemented: 0,
+        planned: 0,
+        exceptions: 0,
+        notApplicable: 0,
+        implementedPercent: 0,
+        evidenceCoveragePercent: 0,
+        reviewsOnTimePercent: 0
+      };
+    }
+
+    // Get control status counts
+    const controls = await db.select({
+      status: schema.controls.status,
+      applicability: schema.controls.applicability,
+      nextReviewAt: schema.controls.next_review_at
+    })
+    .from(schema.controls)
+    .where(sql`${schema.controls.id} = ANY(${controlIds})`);
+
+    const totalControls = controls.length;
+    const implemented = controls.filter(c => c.status === 'implemented').length;
+    const planned = controls.filter(c => c.status === 'not_implemented' || c.status === 'planned').length;
+    const exceptions = controls.filter(c => c.applicability === 'exception').length;
+    const notApplicable = controls.filter(c => c.applicability === 'not_applicable').length;
+
+    // Calculate implementation percentage (excluding non-applicable)
+    const applicableControls = totalControls - notApplicable;
+    const implementedPercent = applicableControls > 0 ? (implemented / applicableControls) * 100 : 0;
+
+    // Get evidence coverage
+    const controlsWithEvidence = await db.select({
+      controlId: schema.control_evidence.control_id
+    })
+    .from(schema.control_evidence)
+    .where(sql`${schema.control_evidence.control_id} = ANY(${controlIds})`)
+    .groupBy(schema.control_evidence.control_id);
+
+    const evidenceCoveragePercent = totalControls > 0 ? (controlsWithEvidence.length / totalControls) * 100 : 0;
+
+    // Calculate review on-time percentage
+    const now = new Date();
+    const controlsWithReviews = controls.filter(c => c.nextReviewAt);
+    const reviewsOnTime = controlsWithReviews.filter(c => c.nextReviewAt && c.nextReviewAt > now).length;
+    const reviewsOnTimePercent = controlsWithReviews.length > 0 ? (reviewsOnTime / controlsWithReviews.length) * 100 : 0;
+
+    return {
+      totalControls,
+      implemented,
+      planned,
+      exceptions,
+      notApplicable,
+      implementedPercent: Math.round(implementedPercent * 100) / 100,
+      evidenceCoveragePercent: Math.round(evidenceCoveragePercent * 100) / 100,
+      reviewsOnTimePercent: Math.round(reviewsOnTimePercent * 100) / 100
+    };
   }
 }
 

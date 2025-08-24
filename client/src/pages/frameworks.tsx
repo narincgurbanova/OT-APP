@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { authService } from "@/lib/auth";
 import { useAuth } from "@/hooks/use-auth";
@@ -13,15 +13,19 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Book, CheckCircle, Clock, XCircle, FileText, Upload } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Book, CheckCircle, Clock, XCircle, FileText, Upload, Database, Plus, Target, Shield, TrendingUp } from "lucide-react";
 import { CONTROL_STATUSES } from "@/lib/constants";
 
 export default function Frameworks() {
-  const { canEngineer } = useAuth();
+  const { canEngineer, canAdmin } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [selectedFramework, setSelectedFramework] = useState<string>("");
   const [editingControl, setEditingControl] = useState<any>(null);
+  const [showImportDialog, setShowImportDialog] = useState(false);
+  const controlsFileRef = useRef<HTMLInputElement>(null);
+  const mappingsFileRef = useRef<HTMLInputElement>(null);
 
   // Fetch frameworks
   const { data: frameworks, isLoading: frameworksLoading } = useQuery({
@@ -47,6 +51,42 @@ export default function Frameworks() {
     enabled: !!selectedFramework
   });
 
+  // Fetch framework summary with compliance metrics
+  const { data: frameworkSummary } = useQuery({
+    queryKey: ["/api/frameworks", selectedFramework, "summary"],
+    queryFn: async () => {
+      const response = await authService.fetchWithAuth(`/api/frameworks/${selectedFramework}/summary`);
+      if (!response.ok) throw new Error("Failed to fetch framework summary");
+      return response.json();
+    },
+    enabled: !!selectedFramework
+  });
+
+  // Seed frameworks mutation
+  const seedFrameworksMutation = useMutation({
+    mutationFn: async () => {
+      const response = await authService.fetchWithAuth("/api/frameworks/seed", {
+        method: "POST",
+      });
+      if (!response.ok) throw new Error("Failed to seed frameworks");
+      return response.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/frameworks"] });
+      toast({
+        title: "Frameworks seeded",
+        description: `${data.frameworks?.length || 0} frameworks created successfully`,
+      });
+    },
+    onError: (error) => {
+      toast({
+        title: "Seed failed",
+        description: error instanceof Error ? error.message : "Failed to seed frameworks",
+        variant: "destructive",
+      });
+    },
+  });
+
   // Update control mutation
   const updateControlMutation = useMutation({
     mutationFn: async ({ id, updates }: { id: string; updates: any }) => {
@@ -59,6 +99,7 @@ export default function Frameworks() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/controls"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/frameworks", selectedFramework, "summary"] });
       toast({
         title: "Control updated",
         description: "Control status has been updated successfully",
@@ -121,20 +162,47 @@ export default function Frameworks() {
   return (
     <div className="p-6 space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900" data-testid="page-title">
-          Frameworks & Controls
-        </h1>
-        <p className="text-gray-600">
-          Manage compliance frameworks and security controls
-        </p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900" data-testid="page-title">
+            Frameworks & Controls
+          </h1>
+          <p className="text-gray-600">
+            Manage compliance frameworks and security controls
+          </p>
+        </div>
+        {canAdmin() && (
+          <div className="flex space-x-2">
+            <Button
+              onClick={() => seedFrameworksMutation.mutate()}
+              disabled={seedFrameworksMutation.isPending}
+              variant="outline"
+              data-testid="button-seed-frameworks"
+            >
+              <Database className="w-4 h-4 mr-2" />
+              {seedFrameworksMutation.isPending ? "Seeding..." : "Seed Frameworks"}
+            </Button>
+            <Button
+              onClick={() => setShowImportDialog(true)}
+              variant="outline"
+              data-testid="button-import-controls"
+            >
+              <Upload className="w-4 h-4 mr-2" />
+              Import Controls
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Framework Overview Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         {frameworks?.map((framework: any) => {
+          // Use backend summary if available, fallback to client calculation
+          const summary = selectedFramework === framework.id ? frameworkSummary : null;
           const frameworkControls = controls?.filter((c: any) => c.framework_id === framework.id) || [];
-          const compliance = calculateCompliance(frameworkControls);
+          const compliance = summary?.implementedPercent || calculateCompliance(frameworkControls);
+          const totalControls = summary?.totalControls || frameworkControls.length;
+          const implemented = summary?.implemented || frameworkControls.filter((c: any) => c.status === 'implemented').length;
           
           return (
             <Card 
@@ -147,17 +215,65 @@ export default function Frameworks() {
                 <div className="flex items-center justify-between mb-4">
                   <Book className="h-8 w-8 text-blue-600" />
                   <Badge variant={compliance >= 80 ? "default" : compliance >= 60 ? "secondary" : "destructive"}>
-                    {compliance}%
+                    {Math.round(compliance)}%
                   </Badge>
                 </div>
                 <h3 className="font-semibold text-gray-900 mb-2" data-testid={`framework-name-${framework.code}`}>
                   {framework.name}
                 </h3>
                 <p className="text-sm text-gray-600 mb-4">{framework.description}</p>
-                <Progress value={compliance} className="h-2" />
-                <p className="text-xs text-gray-500 mt-2">
-                  {frameworkControls.filter((c: any) => c.status === 'implemented').length} of {frameworkControls.length} controls
-                </p>
+                
+                {/* Detailed metrics when selected */}
+                {selectedFramework === framework.id && summary ? (
+                  <div className="space-y-3">
+                    <div>
+                      <div className="flex justify-between text-xs text-gray-600 mb-1">
+                        <span>Implementation</span>
+                        <span>{Math.round(summary.implementedPercent)}%</span>
+                      </div>
+                      <Progress value={summary.implementedPercent} className="h-2" />
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-xs text-gray-600 mb-1">
+                        <span>Evidence Coverage</span>
+                        <span>{Math.round(summary.evidenceCoveragePercent)}%</span>
+                      </div>
+                      <Progress value={summary.evidenceCoveragePercent} className="h-2 bg-gray-100" />
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-xs text-gray-600 mb-1">
+                        <span>Reviews On Time</span>
+                        <span>{Math.round(summary.reviewsOnTimePercent)}%</span>
+                      </div>
+                      <Progress value={summary.reviewsOnTimePercent} className="h-2 bg-gray-100" />
+                    </div>
+                    <div className="grid grid-cols-4 gap-1 pt-2 text-xs">
+                      <div className="text-center">
+                        <div className="font-medium text-green-600">{summary.implemented}</div>
+                        <div className="text-gray-500">Impl.</div>
+                      </div>
+                      <div className="text-center">
+                        <div className="font-medium text-yellow-600">{summary.planned}</div>
+                        <div className="text-gray-500">Plan.</div>
+                      </div>
+                      <div className="text-center">
+                        <div className="font-medium text-orange-600">{summary.exceptions}</div>
+                        <div className="text-gray-500">Exc.</div>
+                      </div>
+                      <div className="text-center">
+                        <div className="font-medium text-gray-600">{summary.notApplicable}</div>
+                        <div className="text-gray-500">N/A</div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <Progress value={compliance} className="h-2" />
+                    <p className="text-xs text-gray-500 mt-2">
+                      {implemented} of {totalControls} controls
+                    </p>
+                  </div>
+                )}
               </CardContent>
             </Card>
           );
@@ -301,6 +417,77 @@ export default function Frameworks() {
           </CardContent>
         </Card>
       )}
+
+      {/* Import Dialog */}
+      <Dialog open={showImportDialog} onOpenChange={setShowImportDialog}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Import Controls & Mappings</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="text-sm text-gray-600">
+              Import the audit-ready OT controls and framework mappings using the provided CSV files.
+            </div>
+            
+            <div className="space-y-3">
+              <div>
+                <Label htmlFor="controls-file">Controls CSV</Label>
+                <Input
+                  id="controls-file"
+                  type="file"
+                  accept=".csv"
+                  ref={controlsFileRef}
+                  className="mt-1"
+                />
+                <p className="text-xs text-gray-500 mt-1">
+                  Upload controls.csv with 28 audit-ready OT controls
+                </p>
+              </div>
+              
+              <div>
+                <Label htmlFor="mappings-file">Control Mappings CSV</Label>
+                <Input
+                  id="mappings-file"
+                  type="file"
+                  accept=".csv"
+                  ref={mappingsFileRef}
+                  className="mt-1"
+                />
+                <p className="text-xs text-gray-500 mt-1">
+                  Upload control_mappings.csv linking controls to frameworks
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-blue-50 p-3 rounded-lg text-sm">
+              <div className="font-medium text-blue-900 mb-1">Expected Format:</div>
+              <div className="text-blue-700 space-y-1">
+                <div>• controls.csv: control_id, title, description, owner_role, review_cadence_days, evidence_required</div>
+                <div>• control_mappings.csv: control_id, framework, reference</div>
+              </div>
+            </div>
+            
+            <div className="flex space-x-2">
+              <Button 
+                className="flex-1"
+                onClick={() => {
+                  // This would be implemented to handle the CSV import
+                  toast({
+                    title: "Import functionality",
+                    description: "CSV import endpoints will be implemented in the next phase",
+                  });
+                  setShowImportDialog(false);
+                }}
+              >
+                Import Files
+              </Button>
+              <Button variant="outline" onClick={() => setShowImportDialog(false)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

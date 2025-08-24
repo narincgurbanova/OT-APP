@@ -1,0 +1,121 @@
+control_id,framework,reference
+GOV-01,IEC62443,2-1 CSMS governance
+GOV-01,NIST_CSF,Govern
+GOV-01,ISO27019,Policy & organization
+GOV-01,DUBAI_DESC_ISR,Program governance
+GOV-02,IEC62443,2-4 Risk management
+GOV-02,NIST_CSF,Identify
+GOV-02,ISO27019,Risk management
+GOV-02,DUBAI_DESC_ISR,Risk assessment
+GOV-03,IEC62443,2-1 Policies & procedures
+GOV-03,NIST_CSF,Govern
+GOV-03,ISO27019,Information security policies
+GOV-03,DUBAI_DESC_ISR,Policy framework
+GOV-04,IEC62443,2-8 Incident response
+GOV-04,NIST_CSF,Respond
+GOV-04,ISO27019,Incident management
+GOV-04,DUBAI_DESC_ISR,Incident response
+GOV-05,IEC62443,2-2 Personnel awareness
+GOV-05,NIST_CSF,Govern
+GOV-05,ISO27019,Human resource security
+GOV-05,DUBAI_DESC_ISR,Training & awareness
+NET-01,IEC62443,3-3 Network segmentation
+NET-01,NIST_CSF,Protect
+NET-01,ISO27019,Network security management
+NET-01,DUBAI_DESC_ISR,Network controls
+NET-02,IEC62443,3-3 Remote access
+NET-02,NIST_CSF,Protect
+NET-02,ISO27019,Access control
+NET-02,DUBAI_DESC_ISR,Remote access
+NET-03,IEC62443,3-3 Wireless controls
+NET-03,NIST_CSF,Protect
+NET-03,ISO27019,Network security management
+NET-03,DUBAI_DESC_ISR,Wireless security
+NET-04,IEC62443,3-3 Data flow monitoring
+NET-04,NIST_CSF,Detect
+NET-04,ISO27019,Security monitoring
+NET-04,DUBAI_DESC_ISR,Monitoring
+NET-05,IEC62443,3-3 Firewall management
+NET-05,NIST_CSF,Protect
+NET-05,ISO27019,Network security management
+NET-05,DUBAI_DESC_ISR,Firewall controls
+ASS-01,IEC62443,2-4 Asset identification
+ASS-01,NIST_CSF,Identify
+ASS-01,ISO27019,Asset management
+ASS-01,DUBAI_DESC_ISR,Asset inventory
+ASS-02,IEC62443,3-2 Vulnerability management
+ASS-02,NIST_CSF,Identify
+ASS-02,ISO27019,Vulnerability management
+ASS-02,DUBAI_DESC_ISR,Vulnerability management
+ASS-03,IEC62443,3-2 Configuration management
+ASS-03,NIST_CSF,Protect
+ASS-03,ISO27019,System security
+ASS-03,DUBAI_DESC_ISR,Configuration control
+ASS-04,IEC62443,3-2 Change control
+ASS-04,NIST_CSF,Protect
+ASS-04,ISO27019,System security
+ASS-04,DUBAI_DESC_ISR,Change management
+ASS-05,IEC62443,3-2 Backup & recovery
+ASS-05,NIST_CSF,Protect
+ASS-05,ISO27019,System security
+ASS-05,DUBAI_DESC_ISR,Backup & recovery
+OPS-01,IEC62443,3-3 System monitoring
+OPS-01,NIST_CSF,Detect
+OPS-01,ISO27019,Security monitoring
+OPS-01,DUBAI_DESC_ISR,Monitoring
+OPS-02,IEC62443,3-2 Maintenance
+OPS-02,NIST_CSF,Protect
+OPS-02,ISO27019,System security
+OPS-02,DUBAI_DESC_ISR,Maintenance
+OPS-03,IEC62443,2-3 Physical security
+OPS-03,NIST_CSF,Protect
+OPS-03,ISO27019,Physical security
+OPS-03,DUBAI_DESC_ISR,Physical controls
+OPS-04,IEC62443,2-5 Supplier management
+OPS-04,NIST_CSF,Identify
+OPS-04,ISO27019,Supplier relationships
+OPS-04,DUBAI_DESC_ISR,Supply chain
+OPS-05,IEC62443,2-7 Business continuity
+OPS-05,NIST_CSF,Recover
+OPS-05,ISO27019,Business continuity
+OPS-05,DUBAI_DESC_ISR,Continuity planning
+COM-01,IEC62443,2-1 Compliance
+COM-01,NIST_CSF,Govern
+COM-01,ISO27019,Compliance
+COM-01,DUBAI_DESC_ISR,Regulatory compliance
+COM-02,IEC62443,2-6 Third-party assessment
+COM-02,NIST_CSF,Govern
+COM-02,ISO27019,Compliance
+COM-02,DUBAI_DESC_ISR,Independent assessment
+COM-03,IEC62443,2-1 Management reporting
+COM-03,NIST_CSF,Govern
+COM-03,ISO27019,Management commitment
+COM-03,DUBAI_DESC_ISR,Management oversight
+SEC-01,IEC62443,3-1 Identity management
+SEC-01,NIST_CSF,Protect
+SEC-01,ISO27019,Access control
+SEC-01,DUBAI_DESC_ISR,Identity management
+SEC-02,IEC62443,3-1 Access control
+SEC-02,NIST_CSF,Protect
+SEC-02,ISO27019,Access control
+SEC-02,DUBAI_DESC_ISR,Access control
+SEC-03,IEC62443,3-1 Data integrity
+SEC-03,NIST_CSF,Protect
+SEC-03,ISO27019,Cryptography
+SEC-03,DUBAI_DESC_ISR,Encryption
+SEC-04,IEC62443,3-2 Security testing
+SEC-04,NIST_CSF,Protect
+SEC-04,ISO27019,System security
+SEC-04,DUBAI_DESC_ISR,Security testing
+SEC-05,IEC62443,3-1 Data protection
+SEC-05,NIST_CSF,Protect
+SEC-05,ISO27019,Information classification
+SEC-05,DUBAI_DESC_ISR,Data protection
+MV-01,IEC62443,1-1 Safety integration
+MV-01,NIST_CSF,Govern
+MV-01,ISO27019,Business continuity
+MV-01,DUBAI_DESC_ISR,Safety integration
+MV-02,IEC62443,2-3 Change coordination
+MV-02,NIST_CSF,Protect
+MV-02,ISO27019,System security
+MV-02,DUBAI_DESC_ISR,Safety coordination

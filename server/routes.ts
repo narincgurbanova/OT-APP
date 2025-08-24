@@ -197,6 +197,98 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Framework seed endpoint
+  app.post("/api/frameworks/seed", authenticateToken, requireRole(['admin']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const frameworks = [
+        { code: "IEC62443", name: "IEC 62443", description: "Industrial automation and control systems security standard", version: "2018" },
+        { code: "NIST_CSF", name: "NIST Cybersecurity Framework", description: "Framework for improving critical infrastructure cybersecurity", version: "2.0" },
+        { code: "ISO27019", name: "ISO/IEC 27019", description: "Information security controls for the energy utility industry", version: "2017" },
+        { code: "DUBAI_DESC_ISR", name: "Dubai DESC ISR", description: "Dubai Electricity and Water Authority Information Security Requirements", version: "2023" }
+      ];
+
+      const created = [];
+      for (const framework of frameworks) {
+        try {
+          const existing = await storage.listFrameworks();
+          const exists = existing.find(f => f.code === framework.code);
+          if (!exists) {
+            const result = await storage.createFramework(framework);
+            created.push(result);
+          }
+        } catch (e) {
+          console.warn(`Framework ${framework.code} may already exist`);
+        }
+      }
+
+      res.json({ message: `Seeded ${created.length} frameworks`, frameworks: created });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to seed frameworks" });
+    }
+  });
+
+  // Framework summary with compliance metrics
+  app.get("/api/frameworks/:id/summary", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const summary = await storage.getFrameworkSummary(req.params.id);
+      res.json(summary);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to get framework summary" });
+    }
+  });
+
+  // Control mappings
+  app.get("/api/control-mappings", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const frameworkId = req.query.framework_id as string;
+      const mappings = await storage.listControlFrameworkMaps(frameworkId);
+      res.json(mappings);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch control mappings" });
+    }
+  });
+
+  app.post("/api/control-mappings", authenticateToken, requireRole(['admin', 'engineer']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const mapping = await storage.createControlFrameworkMap(req.body);
+      res.json(mapping);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to create control mapping" });
+    }
+  });
+
+  // Control evidence
+  app.post("/api/controls/:id/evidence", authenticateToken, requireRole(['admin', 'engineer']), upload.single('file'), async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No file uploaded" });
+      }
+
+      // Calculate file hash
+      const fileBuffer = await fs.readFile(req.file.path);
+      const sha256 = crypto.createHash('sha256').update(fileBuffer).digest('hex');
+
+      const evidence = await storage.createControlEvidence({
+        control_id: req.params.id,
+        site_id: req.body.site_id,
+        evidence_uri: req.file.path,
+        sha256,
+        file_size: req.file.size,
+        mime_type: req.file.mimetype,
+        added_by: req.user!.id
+      });
+
+      res.json({ 
+        message: "Evidence attached successfully",
+        evidence,
+        sha256,
+        file_size: req.file.size
+      });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to attach evidence" });
+    }
+  });
+
   // Evidence endpoints
   app.get("/api/evidence", authenticateToken, async (req: AuthenticatedRequest, res) => {
     try {
