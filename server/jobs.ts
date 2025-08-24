@@ -4,6 +4,9 @@ import fs from 'fs/promises';
 import path from 'path';
 import { exec } from 'child_process';
 import { promisify } from 'util';
+import crypto from 'crypto';
+import nodemailer from 'nodemailer';
+import { jobHealthTracker } from './job-health';
 
 const execAsync = promisify(exec);
 
@@ -229,6 +232,18 @@ export function initializeJobs() {
     }
   });
 
+  // Daily Audit Seal Job - Daily at 1 AM
+  await registerJob('audit-seal', '0 1 * * *', async () => {
+    console.log('🔒 Computing daily audit seal...');
+    await computeDailyAuditSeal();
+  });
+
+  // Job Health Check - Every 15 minutes
+  await registerJob('job-health-check', '*/15 * * * *', async () => {
+    console.log('❤️ Checking job health...');
+    await jobHealthTracker.checkStalledJobs();
+  });
+
   console.log('✅ Background jobs initialized');
 }
 
@@ -350,6 +365,98 @@ async function registerJob(name: string, schedule: string, task: () => Promise<v
   jobs.set(name, cronJob);
   cronJob.start();
   console.log(`📅 Registered job: ${name} (${schedule})`);
+}
+
+// Daily audit seal computation
+async function computeDailyAuditSeal(): Promise<void> {
+  const today = new Date();
+  const yesterday = new Date(today.getTime() - 24 * 60 * 60 * 1000);
+  
+  // Set time boundaries
+  yesterday.setHours(0, 0, 0, 0);
+  today.setHours(0, 0, 0, 0);
+
+  // Get all audit logs from yesterday
+  const auditLogs = await storage.getAuditLogsByDateRange(yesterday, today);
+  
+  if (auditLogs.length === 0) {
+    console.log('No audit logs found for yesterday, skipping seal');
+    return;
+  }
+
+  // Compute SHA-256 hash of all audit log diffs
+  const sortedLogs = auditLogs.sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
+  const concatenatedDiffs = sortedLogs.map(log => log.diff).join('');
+  const auditHash = crypto.createHash('sha256').update(concatenatedDiffs).digest('hex');
+
+  // Get previous seal for hash chain
+  const previousSeal = await storage.getLatestAuditSeal();
+  const previousHash = previousSeal?.audit_hash || null;
+
+  // Create audit seal
+  const auditSeal = await storage.createAuditSeal({
+    seal_date: yesterday,
+    audit_hash: auditHash,
+    log_count: auditLogs.length,
+    previous_hash: previousHash,
+    email_recipients: (process.env.AUDIT_SEAL_EMAILS || 'admin@company.com').split(',')
+  });
+
+  // Send email notification
+  await sendAuditSealEmail(auditSeal, yesterday, auditLogs.length);
+  
+  console.log(`✅ Audit seal created: ${auditHash.substring(0, 12)}... (${auditLogs.length} logs)`);
+}
+
+// Send audit seal email notification
+async function sendAuditSealEmail(seal: any, date: Date, logCount: number): Promise<void> {
+  try {
+    const emailConfig = {
+      host: process.env.SMTP_HOST || 'localhost',
+      port: parseInt(process.env.SMTP_PORT || '587'),
+      secure: process.env.SMTP_SECURE === 'true',
+      auth: process.env.SMTP_USER ? {
+        user: process.env.SMTP_USER,
+        pass: process.env.SMTP_PASS
+      } : undefined
+    };
+
+    if (!emailConfig.auth) {
+      console.log('Audit seal email skipped - no SMTP configuration');
+      await storage.updateAuditSeal(seal.id, { email_sent: true });
+      return;
+    }
+
+    const transporter = nodemailer.createTransport(emailConfig);
+    
+    const subject = `🔒 Daily Audit Seal - ${date.toISOString().split('T')[0]}`;
+    const body = `
+Daily Audit Integrity Seal
+
+Date: ${date.toISOString().split('T')[0]}
+Hash: ${seal.audit_hash}
+Log Count: ${logCount}
+Previous Hash: ${seal.previous_hash || 'None (first seal)'}
+
+This cryptographic seal ensures the integrity of all audit log entries for the specified date.
+
+System: GEPZafiro OT Cybersecurity Program  
+Generated: ${new Date().toISOString()}
+    `;
+
+    await transporter.sendMail({
+      from: process.env.SMTP_FROM || 'otcsms@company.com',
+      to: seal.email_recipients.join(','),
+      subject,
+      text: body
+    });
+
+    await storage.updateAuditSeal(seal.id, { email_sent: true });
+    console.log(`📧 Audit seal email sent to ${seal.email_recipients.length} recipients`);
+
+  } catch (error) {
+    console.error('Failed to send audit seal email:', error);
+  }
 }
 
 export function stopAllJobs() {

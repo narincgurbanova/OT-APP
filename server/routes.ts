@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
+import express from "express";
 import multer from "multer";
 import { storage } from "./storage";
 import { authenticateToken, requireRole, auditLog, generateToken, verifyPassword, hashPassword } from "./auth";
@@ -10,6 +11,7 @@ import { z } from "zod";
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
+import { handleMetrics } from "./metrics";
 
 // Configure multer for file uploads
 const upload = multer({
@@ -79,6 +81,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
       role: req.user!.role
     });
   });
+
+  app.post("/api/logout", authenticateToken, async (req, res) => {
+    res.clearCookie("auth-token");
+    res.json({ success: true });
+  });
+
+  // CSP Report endpoint (to prevent console spam)
+  app.post("/api/csp-report", express.raw({ type: "application/csp-report" }), (req, res) => {
+    // Log CSP violations in production for monitoring
+    if (process.env.NODE_ENV === "production") {
+      console.warn("CSP Violation:", req.body.toString());
+    }
+    res.status(204).send(); // No content response
+  });
+
+  // Prometheus metrics endpoint
+  app.get("/metrics", handleMetrics);
 
   // Dashboard endpoints
   app.get("/api/dashboard/stats", authenticateToken, async (req: AuthenticatedRequest, res) => {

@@ -96,6 +96,18 @@ export interface IStorage {
   createEvidenceVault(evidence: schema.InsertEvidenceVault): Promise<schema.EvidenceVault>;
   getEvidenceVault(id: string): Promise<schema.EvidenceVault | undefined>;
 
+  // Audit Seals
+  createAuditSeal(seal: schema.InsertAuditSeal): Promise<schema.AuditSeal>;
+  updateAuditSeal(id: string, updates: Partial<schema.InsertAuditSeal>): Promise<schema.AuditSeal>;
+  getLatestAuditSeal(): Promise<schema.AuditSeal | undefined>;
+  getAuditLogsByDateRange(startDate: Date, endDate: Date): Promise<schema.AuditLog[]>;
+
+  // Job Health
+  createJobHealth(job: schema.InsertJobHealth): Promise<schema.JobHealth>;
+  updateJobHealth(jobName: string, updates: Partial<schema.InsertJobHealth>): Promise<schema.JobHealth>;
+  getJobHealth(jobName: string): Promise<schema.JobHealth | undefined>;
+  listJobHealthByStatus(status: string): Promise<schema.JobHealth[]>;
+
   // Reporting helpers
   getControlsForFramework(frameworkId: string): Promise<schema.Control[]>;
   getHighRisks(siteId?: string): Promise<schema.Risk[]>;
@@ -605,6 +617,56 @@ export class PostgreSQLStorage implements IStorage {
   async updateEvent(id: string, updates: Partial<schema.InsertEvent>): Promise<schema.Event> {
     const result = await db.update(schema.events).set(updates).where(eq(schema.events.id, id)).returning();
     return result[0];
+  }
+
+  // Audit Seals implementation
+  async createAuditSeal(seal: schema.InsertAuditSeal): Promise<schema.AuditSeal> {
+    const result = await db.insert(schema.audit_seals).values(seal).returning();
+    return result[0];
+  }
+
+  async updateAuditSeal(id: string, updates: Partial<schema.InsertAuditSeal>): Promise<schema.AuditSeal> {
+    const result = await db.update(schema.audit_seals).set(updates).where(eq(schema.audit_seals.id, id)).returning();
+    return result[0];
+  }
+
+  async getLatestAuditSeal(): Promise<schema.AuditSeal | undefined> {
+    const result = await db.select().from(schema.audit_seals)
+      .orderBy(desc(schema.audit_seals.seal_date))
+      .limit(1);
+    return result[0];
+  }
+
+  async getAuditLogsByDateRange(startDate: Date, endDate: Date): Promise<schema.AuditLog[]> {
+    return db.select().from(schema.audit_logs)
+      .where(and(
+        gte(schema.audit_logs.timestamp, startDate),
+        lte(schema.audit_logs.timestamp, endDate)
+      ))
+      .orderBy(schema.audit_logs.timestamp);
+  }
+
+  // Job Health implementation
+  async createJobHealth(job: schema.InsertJobHealth): Promise<schema.JobHealth> {
+    const result = await db.insert(schema.job_health).values(job).returning();
+    return result[0];
+  }
+
+  async updateJobHealth(jobName: string, updates: Partial<schema.InsertJobHealth>): Promise<schema.JobHealth> {
+    const result = await db.update(schema.job_health).set(updates)
+      .where(eq(schema.job_health.job_name, jobName)).returning();
+    return result[0];
+  }
+
+  async getJobHealth(jobName: string): Promise<schema.JobHealth | undefined> {
+    const result = await db.select().from(schema.job_health)
+      .where(eq(schema.job_health.job_name, jobName));
+    return result[0];
+  }
+
+  async listJobHealthByStatus(status: string): Promise<schema.JobHealth[]> {
+    return db.select().from(schema.job_health)
+      .where(eq(schema.job_health.status, status));
   }
 }
 

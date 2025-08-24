@@ -6,20 +6,52 @@ import { setupVite, serveStatic, log } from "./vite";
 
 const app = express();
 
+// Trust proxy for rate limiting in production
+if (process.env.NODE_ENV !== "development") {
+  app.set('trust proxy', 1);
+}
+
 // Security middleware
+const isDevelopment = app.get("env") === "development";
+
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
       styleSrc: ["'self'", "'unsafe-inline'", "fonts.googleapis.com"],
-      scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'"], // Allow inline for Vite dev
+      scriptSrc: isDevelopment 
+        ? ["'self'", "'unsafe-inline'", "'unsafe-eval'"] // Allow inline for Vite dev
+        : ["'self'"],
       imgSrc: ["'self'", "data:", "blob:"],
-      connectSrc: ["'self'", "ws:", "wss:"], // Allow WebSocket for Vite HMR
+      connectSrc: isDevelopment 
+        ? ["'self'", "ws:", "wss:"] // Allow WebSocket for Vite HMR in dev
+        : ["'self'"],
       fontSrc: ["'self'", "fonts.gstatic.com"],
-      workerSrc: ["'self'", "blob:"]
-    }
-  }
+      workerSrc: ["'self'", "blob:"],
+      reportUri: "/api/csp-report"
+    },
+    reportOnly: false // Enforcing mode (was report-only during 7-day testing period)
+  },
+  hsts: {
+    maxAge: 31536000, // 1 year
+    includeSubDomains: true,
+    preload: true
+  },
+  frameguard: { action: 'deny' },
+  noSniff: true,
+  xssFilter: true,
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
 }));
+
+// HTTPS enforcement (except in development)
+if (!isDevelopment) {
+  app.use((req, res, next) => {
+    if (req.header('x-forwarded-proto') !== 'https') {
+      return res.redirect(`https://${req.header('host')}${req.url}`);
+    }
+    next();
+  });
+}
 
 // Rate limiting for authentication endpoints
 const authLimiter = rateLimit({

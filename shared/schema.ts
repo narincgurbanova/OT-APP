@@ -8,7 +8,8 @@ import {
   timestamp,
   json,
   varchar,
-  serial
+  serial,
+  index
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
@@ -72,7 +73,9 @@ export const assets = pgTable("assets", {
   first_seen: timestamp("first_seen").notNull().default(sql`now()`),
   last_seen: timestamp("last_seen").notNull().default(sql`now()`),
   risk_score: real("risk_score").notNull().default(0)
-});
+}, (table) => ({
+  siteZoneIdx: index("assets_site_zone_idx").on(table.site_id, table.zone_id),
+}));
 
 // Frameworks
 export const frameworks = pgTable("frameworks", {
@@ -142,7 +145,9 @@ export const vulnerabilities = pgTable("vulnerabilities", {
   detected_at: timestamp("detected_at").notNull().default(sql`now()`),
   status: text("status").notNull().default("open"), // open, patched, mitigated, false_positive
   source: text("source").notNull().default("manual") // manual, scanner, vendor
-});
+}, (table) => ({
+  assetSeverityIdx: index("vulnerabilities_asset_severity_idx").on(table.asset_id, table.severity.desc()),
+}));
 
 // Policies
 export const policies = pgTable("policies", {
@@ -170,7 +175,10 @@ export const events = pgTable("events", {
   acknowledged_by: varchar("acknowledged_by").references(() => users.id),
   acknowledged_at: timestamp("acknowledged_at"),
   created_at: timestamp("created_at").notNull().default(sql`now()`)
-});
+}, (table) => ({
+  siteTimeIdx: index("events_site_time_idx").on(table.site_id, table.created_at.desc()),
+  policyTimeIdx: index("events_policy_time_idx").on(table.policy_id, table.created_at.desc()),
+}));
 
 // Network flows (for policy evaluation)
 export const network_flows = pgTable("network_flows", {
@@ -284,6 +292,115 @@ export const evidence_manifest = pgTable("evidence_manifest", {
   created_at: timestamp("created_at").notNull().default(sql`now()`)
 });
 
+// Audit Seals (daily audit log integrity seals)
+export const audit_seals = pgTable("audit_seals", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  seal_date: timestamp("seal_date").notNull(),
+  audit_hash: text("audit_hash").notNull(), // SHA-256 of that day's audit logs
+  log_count: integer("log_count").notNull(),
+  previous_hash: text("previous_hash"), // Hash chain for tamper detection
+  email_sent: boolean("email_sent").notNull().default(false),
+  email_recipients: json("email_recipients").notNull().default("[]"),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Job Health (job state tracking and alerting)
+export const job_health = pgTable("job_health", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  job_name: text("job_name").notNull().unique(),
+  last_run: timestamp("last_run"),
+  last_success: timestamp("last_success"),
+  last_failure: timestamp("last_failure"),
+  run_count: integer("run_count").notNull().default(0),
+  failure_count: integer("failure_count").notNull().default(0),
+  consecutive_failures: integer("consecutive_failures").notNull().default(0),
+  average_duration_ms: integer("average_duration_ms").notNull().default(0),
+  max_duration_threshold_ms: integer("max_duration_threshold_ms").notNull().default(600000), // 10 minutes
+  status: text("status").notNull().default("unknown"), // unknown, running, success, failed, stalled
+  alert_sent: boolean("alert_sent").notNull().default(false),
+  last_alert: timestamp("last_alert"),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// SSO/OIDC Configuration
+export const sso_config = pgTable("sso_config", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  provider: text("provider").notNull(), // azure-ad, google, okta, etc.
+  client_id: text("client_id").notNull(),
+  tenant_id: text("tenant_id"), // For Azure AD
+  discovery_url: text("discovery_url"),
+  role_mapping: json("role_mapping").notNull().default("{}"), // Map SSO roles to app roles
+  enabled: boolean("enabled").notNull().default(false),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Service Integrations (ServiceNow, Jira, etc.)
+export const service_integrations = pgTable("service_integrations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  service_type: text("service_type").notNull(), // servicenow, jira, webhook
+  service_name: text("service_name").notNull(),
+  base_url: text("base_url").notNull(),
+  auth_config: json("auth_config").notNull(), // Encrypted auth credentials
+  webhook_config: json("webhook_config").notNull().default("{}"),
+  enabled: boolean("enabled").notNull().default(false),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Incident Tickets (links to external ticketing systems)
+export const incident_tickets = pgTable("incident_tickets", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  incident_id: varchar("incident_id").notNull().references(() => incidents.id, { onDelete: "cascade" }),
+  integration_id: varchar("integration_id").notNull().references(() => service_integrations.id),
+  external_ticket_id: text("external_ticket_id").notNull(),
+  external_ticket_url: text("external_ticket_url"),
+  ticket_status: text("ticket_status").notNull().default("open"),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Sensor Certificates (for mTLS authentication)
+export const sensor_certificates = pgTable("sensor_certificates", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sensor_name: text("sensor_name").notNull().unique(),
+  certificate_pem: text("certificate_pem").notNull(),
+  private_key_pem: text("private_key_pem"), // Only if generated by system
+  fingerprint: text("fingerprint").notNull(),
+  serial_number: text("serial_number").notNull(),
+  valid_from: timestamp("valid_from").notNull(),
+  valid_to: timestamp("valid_to").notNull(),
+  revoked: boolean("revoked").notNull().default(false),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Policy Exceptions (for guardrails)
+export const policy_exceptions = pgTable("policy_exceptions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  policy_id: varchar("policy_id").notNull().references(() => policies.id),
+  site_id: varchar("site_id").notNull().references(() => sites.id),
+  asset_id: varchar("asset_id").references(() => assets.id),
+  justification: text("justification").notNull(),
+  mitigation_plan: text("mitigation_plan").notNull(),
+  expiry_date: timestamp("expiry_date").notNull(),
+  approved_by: varchar("approved_by").notNull().references(() => users.id),
+  created_by: varchar("created_by").notNull().references(() => users.id),
+  status: text("status").notNull().default("active"), // active, expired, revoked
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Report Schedule (automated report generation)
+export const report_schedules = pgTable("report_schedules", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  schedule_name: text("schedule_name").notNull(),
+  report_type: text("report_type").notNull(), // executive, compliance, operations
+  frequency: text("frequency").notNull(), // monthly, quarterly, yearly
+  site_ids: json("site_ids").notNull().default("[]"),
+  report_config: json("report_config").notNull().default("{}"),
+  email_recipients: json("email_recipients").notNull().default("[]"),
+  enabled: boolean("enabled").notNull().default(true),
+  last_run: timestamp("last_run"),
+  next_run: timestamp("next_run").notNull(),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
 // Type exports
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
@@ -325,6 +442,22 @@ export type EvidenceVault = typeof evidence_vault.$inferSelect;
 export type InsertEvidenceVault = typeof evidence_vault.$inferInsert;
 export type EvidenceManifest = typeof evidence_manifest.$inferSelect;
 export type InsertEvidenceManifest = typeof evidence_manifest.$inferInsert;
+export type AuditSeal = typeof audit_seals.$inferSelect;
+export type InsertAuditSeal = typeof audit_seals.$inferInsert;
+export type JobHealth = typeof job_health.$inferSelect;
+export type InsertJobHealth = typeof job_health.$inferInsert;
+export type SsoConfig = typeof sso_config.$inferSelect;
+export type InsertSsoConfig = typeof sso_config.$inferInsert;
+export type ServiceIntegration = typeof service_integrations.$inferSelect;
+export type InsertServiceIntegration = typeof service_integrations.$inferInsert;
+export type IncidentTicket = typeof incident_tickets.$inferSelect;
+export type InsertIncidentTicket = typeof incident_tickets.$inferInsert;
+export type SensorCertificate = typeof sensor_certificates.$inferSelect;
+export type InsertSensorCertificate = typeof sensor_certificates.$inferInsert;
+export type PolicyException = typeof policy_exceptions.$inferSelect;
+export type InsertPolicyException = typeof policy_exceptions.$inferInsert;
+export type ReportSchedule = typeof report_schedules.$inferSelect;
+export type InsertReportSchedule = typeof report_schedules.$inferInsert;
 
 // Zod schemas for validation
 export const insertUserSchema = createInsertSchema(users).omit({ id: true, created_at: true });
@@ -387,6 +520,40 @@ export const insertEvidenceVaultSchema = createInsertSchema(evidence_vault).omit
   uploaded_at: true 
 });
 export const insertEvidenceManifestSchema = createInsertSchema(evidence_manifest).omit({ 
+  id: true, 
+  created_at: true 
+});
+
+// New enterprise table schemas
+export const insertAuditSealSchema = createInsertSchema(audit_seals).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertJobHealthSchema = createInsertSchema(job_health).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertSsoConfigSchema = createInsertSchema(sso_config).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertServiceIntegrationSchema = createInsertSchema(service_integrations).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertIncidentTicketSchema = createInsertSchema(incident_tickets).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertSensorCertificateSchema = createInsertSchema(sensor_certificates).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertPolicyExceptionSchema = createInsertSchema(policy_exceptions).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertReportScheduleSchema = createInsertSchema(report_schedules).omit({ 
   id: true, 
   created_at: true 
 });
