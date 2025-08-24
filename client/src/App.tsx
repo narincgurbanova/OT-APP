@@ -16,6 +16,7 @@ import Network from "@/pages/network";
 import Suppliers from "@/pages/suppliers";
 import Reports from "@/pages/reports";
 import Evidence from "@/pages/evidence";
+import Exceptions from "@/pages/exceptions";
 import Sidebar from "@/components/sidebar";
 import Header from "@/components/header";
 
@@ -101,6 +102,11 @@ function Router() {
       <Route path="/evidence-vault">
         <ProtectedRoute>
           <Evidence />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/exceptions">
+        <ProtectedRoute>
+          <Exceptions />
         </ProtectedRoute>
       </Route>
       <Route component={NotFound} />
