@@ -1,0 +1,58 @@
+Please update the plan with these must-haves for v1 (Replit-friendly):
+Tech stack
+
+Backend: Python FastAPI, SQLAlchemy + SQLite (WAL mode), APScheduler (SQLite job store), Pydantic v2, Alembic.
+
+Frontend: React + Vite + TypeScript + Tailwind + shadcn/ui.
+
+Auth: JWT with roles Viewer/Analyst/Engineer/Admin.
+
+Explicitly exclude Postgres, Redis, Docker in v1 (may add Postgres later as your “Later” item).
+
+Non-functional & security
+
+Generate OpenAPI docs and protect all write endpoints with RBAC.
+
+Implement AuditLog that stores before/after JSON diffs for every write.
+
+Create an Evidence Vault under /data/evidence with SHA-256 per file and include a hash manifest in the Audit Pack; add simple hash-chain for the pack index.
+
+Enable SQLite backups (daily export to /data/backups) and show last success on the dashboard.
+
+Jobs (APScheduler)
+
+Nightly: KPI computation (NIST CSF + IEC 62443 metrics) and risk recompute with time decay.
+
+Hourly: baseline drift against each conduit’s allowlist.
+
+On-demand + scheduled: Executive/Compliance/Ops PDFs and Audit Pack ZIP.
+
+Ingest & policies
+
+Implement POST /ingest/flows to accept JSON flow batches and optional PCAP upload (header/5-tuple extraction only).
+
+Ship with seed policies enabled: new asset discovered, protocol outside conduit allowlist, after-hours programming/config change, firmware/hash change, new external peer to DMZ, USB-gateway webhook (stub).
+
+Seed data & CSV templates
+
+Seed Sites (Serpentina FPSO, Jade), Zones (L2/L3/DMZ with SL-T), Conduits (L3↔DMZ, DMZ↔L2 with Modbus/OPC/HTTPS allowlists), sample Assets, Risks (with SL-T & treatments), Suppliers (62443-2-4 profile + one access log), Users (all 4 roles).
+
+Generate and support import for: assets.csv, conduits.csv, risks.csv as previously specified.
+
+Reports & Audit Pack
+
+“Build Audit Pack” button produces a ZIP with: Executive/Compliance/Ops PDFs, CSV/JSON exports (controls/risks/assets/vulns/events/incidents/MoC/suppliers/training), and an evidence hash manifest.
+
+Each PDF should show the site, date range, and KPI snapshot IDs for traceability.
+
+Acceptance criteria
+
+All write actions appear in AuditLog with before/after diffs.
+
+OpenAPI docs available; endpoints gated by JWT roles.
+
+Uploading a sample JSON flow triggers at least one baseline drift event.
+
+KPI and risk jobs run and populate the dashboard.
+
+Audit Pack ZIP validates evidence hashes on download.

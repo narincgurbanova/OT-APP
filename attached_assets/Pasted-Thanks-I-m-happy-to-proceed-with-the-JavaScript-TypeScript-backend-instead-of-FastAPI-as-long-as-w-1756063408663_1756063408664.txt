@@ -1,0 +1,101 @@
+Thanks! I’m happy to proceed with the JavaScript/TypeScript backend instead of FastAPI, as long as we meet audit-grade persistence and security requirements. Please update the plan and proceed with the following:
+
+Tech stack (locked for v1)
+
+Backend: Node.js Express + TypeScript
+
+Database: SQLite (WAL mode) via drizzle-orm + better-sqlite3 (or Prisma + sqlite)
+
+Jobs/Scheduling: node-cron with job records persisted in SQLite (no Redis)
+
+Auth: JWT (jose/jsonwebtoken), password hashing (argon2/bcrypt)
+
+Frontend: React + Vite + TypeScript + Tailwind + shadcn/ui
+
+Docs: OpenAPI (Swagger UI) generated from TS (zod + zod-to-openapi or tsoa)
+
+Note: No Postgres, no Docker, no Redis in v1. Postgres can remain in the “Later” list for scaling.
+
+Must-have features (audit grade)
+
+Durable storage
+
+All entities persisted in SQLite (not in-memory).
+
+Enable WAL and ship a daily DB export to /data/backups.
+
+Audit logging
+
+Middleware that records who/when/what for every write.
+
+Store before/after JSON diffs (use jsondiffpatch) in an audit_log table.
+
+Evidence Vault
+
+File uploads saved under /data/evidence/<yyyy>/<mm>/<uuid>.<ext> via multer.
+
+Compute SHA-256 for each file (crypto) and store hash + size + MIME.
+
+Audit Pack includes a signed hash manifest (JSON) and a simple hash chain (prev_hash) for tamper-evidence.
+
+Reports & Audit Pack
+
+PDFs via pdfkit (server-side) and ZIP via archiver.
+
+“Build Audit Pack” button produces ZIP with Executive/Compliance/Ops PDFs, CSV/JSON exports (controls/risks/assets/vulns/events/incidents/moc/suppliers/training), and the evidence hash manifest + chain.
+
+Jobs (persisted)
+
+Nightly: KPI snapshot (NIST CSF + IEC 62443 metrics) and risk recompute with time-decay.
+
+Hourly: baseline drift detection vs each conduit’s allowlist.
+
+Store job definitions and last_run/next_run/status in SQLite to ensure reliability.
+
+Ingest & Policies
+
+POST /ingest/flows accepts JSON flow batches (preferred) and optional PCAP upload.
+
+If PCAP parsing isn’t trivial in Node, store PCAP as an artifact and parse headers later; JSON flows are sufficient for baseline drift/event demo.
+
+Ship with these enabled seed policies:
+
+New asset discovered on a conduit
+
+Protocol outside conduit allowlist
+
+After-hours programming/config change
+
+Firmware/hash change on PLC/HMI
+
+New external peer to DMZ from L2/L3
+
+USB gateway webhook (stub)
+
+Security
+
+Role-based access (Viewer/Analyst/Engineer/Admin) on all endpoints.
+
+Short-TTL JWT + refresh; rate limiting (express-rate-limit) and structured logging (pino).
+
+OpenAPI docs gated behind auth for non-GET endpoints.
+
+Seed data & CSV import
+
+Seed Sites: Serpentina FPSO, Jade; Zones: L2/L3/DMZ with SL-T; Conduits: L3↔DMZ, DMZ↔L2 (Modbus/OPC/HTTPS allowlists); sample Assets, Risks, Suppliers (62443-2-4), Users (4 roles).
+
+CSV templates for assets.csv, conduits.csv, risks.csv with upload endpoints.
+
+Acceptance tests (definition of done)
+
+All write operations appear in audit_log with before/after diffs.
+
+Uploading a sample JSON flow triggers at least one baseline drift event.
+
+KPI and risk jobs run and populate dashboard widgets.
+
+“Build Audit Pack” produces a ZIP with PDFs, CSV/JSON exports, and a verifiable hash manifest.
+
+OpenAPI docs generated and protected; RBAC enforced on write endpoints.
+
+If you confirm the above (especially SQLite instead of in-memory), please proceed with the JavaScript implementation.

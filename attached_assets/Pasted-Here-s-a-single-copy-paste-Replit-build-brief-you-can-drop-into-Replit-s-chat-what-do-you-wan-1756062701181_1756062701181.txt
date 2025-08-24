@@ -1,0 +1,179 @@
+Here’s a single, copy-paste **Replit build brief** you can drop into Replit’s chat (“what do you want to make?”). It tells Replit exactly what to scaffold for your **audit-grade OT Cyber Security Management System** covering Serpentina FPSO & Jade.
+
+---
+
+# Build Brief — “OT-CSMS Pro”
+
+**Goal**
+Create a production-ready web app that implements a full **OT Cyber Security Management System (CSMS)** aligned to **IEC 62443 / NIST CSF 2.0 / ISO 27019 / Dubai DESC ISR**. The system must manage governance, risk, controls, incidents, change (MoC), suppliers, vulnerabilities, and passive OT monitoring. Seed with **Serpentina FPSO** and **Jade**.
+
+**Stack**
+
+* Backend: **Python 3.12, FastAPI**, Postgres (SQLAlchemy), Redis + RQ (jobs), Pydantic v2, Alembic
+* Frontend: **React + Vite + TypeScript + Tailwind + shadcn/ui**
+* Auth/RBAC: OAuth2 (Auth0 or local) + roles (**Viewer, Analyst, Engineer, Admin**)
+* Packaging: Docker Compose (dev) + Helm charts (prod-ready)
+* Collector: Python agent (separate process) — **passive by default** (pcap/NetFlow file-drop → HTTPS ingest). Optional read-only active probes **OFF by default** (feature flag)
+
+**Repo structure**
+
+```
+/backend
+  /app (fastapi endpoints, services, schemas, auth, rbac, logging)
+  /models (sqlalchemy)
+  /migrations (alembic)
+  /jobs (rq workers: risk, kpis, baselines, reports)
+  /policy_engine (rule & anomaly evaluators)
+  /reports (pdf builders: executive, compliance, ops)
+  /tests
+/ui
+  src/ (pages, components, charts, shadcn theme, routes, auth)
+  public/
+/collector
+  agent.py (watch folder, parse pcap/netflow headers, POST to /ingest/flows)
+/deploy
+  docker-compose.yml
+  helm/ (values.yaml, templates)
+```
+
+**Data model (tables)**
+
+* **Framework/Control**(id, framework, code, title, control\_text, owner, applicability, review\_cadence, last\_review\_at)
+* **ControlEvidence**(id, control\_id, site, evidence\_uri, hash, added\_by, added\_at)
+* **Risk**(id, site, zone\_id?, conduit\_id?, scenario, likelihood, impact, risk\_score, sl\_target, treatment, residual, owner, next\_review\_at)
+* **Zone**(id, site, name, description, sl\_target)
+* **Conduit**(id, site, name, src\_zone\_id, dst\_zone\_id, allowed\_protocols\_json)
+* **Asset**(id, site, name, ip, vendor, model, firmware, criticality, zone\_id, tags\[], first\_seen, last\_seen, risk\_score)
+* **Vulnerability**(id, asset\_id, cve, severity, description, detected\_at, status, source)
+* **PatchCampaign**(id, name, site, window\_start, window\_end, approval\_ref, status)
+* **Policy**(id, name, type\[rule|anomaly], scope\_json, condition\_json, schedule, enabled, actions\[email|syslog|webhook|ticket])
+* **Event**(id, policy\_id, asset\_id?, site, severity, summary, details\_json, occurred\_at, status, assignee, resolver\_comment, cluster\_id)
+* **Incident**(id, title, site, severity, status, phase\[detect/contain/eradicate/recover/lessons], timeline\_json, linked\_event\_ids\[], artifacts\[])
+* **Baseline**(id, site, conduit\_id, baseline\_hash, created\_at)
+* **Sensor**(id, site, name, status, last\_heartbeat, capabilities\[passive,active], pairing\_token)
+* **PCAPArtifact**(id, site, sensor\_id, uri, start\_ts, end\_ts, bytes, sha256, retention\_class)
+* **Exception**(id, control\_id, description, risk\_compensation, expires\_at, approved\_by)
+* **Supplier**(id, name, scope, contact, 62443\_2\_4\_profile, last\_attestation\_at)
+* **AccessLog**(id, supplier\_id, site, purpose, start\_ts, end\_ts, bastion\_ref, usb\_scan\_ref)
+* **TrainingRecord**(id, user\_id, course, role, completed\_at, expires\_at)
+* **User, Role, AuditLog, KPI\_Snapshot**
+
+**Key backend endpoints**
+
+* Governance: `/frameworks`, `/controls`, `/evidence`, `/exceptions`
+* Risk & Segmentation: `/risks`, `/zones`, `/conduits`, `/baselines`
+* Inventory & Vulns: `/assets`, `/vulns`, `/campaigns`
+* Detection & Response: `/policies`, `/events`, `/incidents`, `/reports/*`
+* Suppliers: `/suppliers`, `/accesslogs`
+* Ingest: `/ingest/flows` (collector), `/artifacts` (pcap index)
+* Admin: `/users`, `/roles`, `/integrations` (smtp/syslog/webhook), `/settings`
+* All write endpoints must log to **AuditLog** with who/when/what (old→new diff)
+
+**Policy library — seed examples (must ship enabled)**
+
+* New asset discovered on a conduit
+* Protocol outside allowlist for conduit (e.g., SMB on control conduit)
+* Unauthorized programming action or after-hours change window
+* Firmware/hash change on PLC/HMI
+* New external peer talking to DMZ from L2/L3
+* USB gateway detection of unscanned media (webhook placeholder)
+
+**Incident workflow (required)**
+
+* Phases: Detect → Triage → Contain → Eradicate → Recover → Lessons Learned
+* Artifacts attach (PCAP slice, config, photo), tasks, approvals, post-incident actions auto-create **Control** updates or **Risks**
+
+**Change & Exception (MoC)**
+
+* Request → approvals → time-boxed exception tied to specific **Control**/**Risk** → auto-expire → reminder and rollback evidence
+
+**Reports (export to PDF)**
+
+* **Executive (monthly):** top risks, incidents, trends, open exceptions, supplier status
+* **Compliance (quarterly):** control coverage by framework, % zones meeting SL-T, evidence index
+* **Operations (weekly):** baseline drift, new assets, vuln burn-down, SLA breaches
+
+**KPIs (compute nightly job)**
+
+* Govern: % controls with owner & current review; # open exceptions
+* Identify: % assets zoned; unknown devices WoW delta
+* Protect: % conduits with allowlist; removable-media compliance rate
+* Detect: MTTD; baseline drift rate
+* Respond: MTTR; % incidents with full evidence attached
+* Recover: DR test pass rate; backup verification success
+* 62443: % zones meeting SL-T; 2-4 supplier activity coverage
+
+**Collector agent (must build now)**
+
+* Config via `.env`: `WATCH_DIR`, `CORE_URL`, `API_KEY`
+* Watches for `.pcap`/NetFlow files → extracts 5-tuple, bytes, conversations → POST `/ingest/flows`
+* Rotates processed files; retries with exponential backoff; TLS; mTLS ready
+* **Active probes module present but behind feature flag = OFF** (no writes ever)
+
+**UI pages (React)**
+
+* Overview dashboard (cards + trends + “Build Audit Pack”)
+* Frameworks & Controls (map to IEC 62443/NIST/ISO27019/ISR, evidence links, reviews)
+* Risk Register (SUC → zones/conduits → SL-T → treatments → residual)
+* Inventory (assets table, detail tabs: Details, Vulns, Events, Neighbors)
+* Network (zones+conduits map, allowlist matrix, baseline drift)
+* Events & Policies (list/cluster, builder, exclusions)
+* Incidents (lifecycle board, artifacts, tasks, RCA)
+* Patch Campaigns (windows, approvals, pre/post evidence)
+* Suppliers (2-4 profile, attestations, access logs)
+* Reports (Executive, Compliance, Ops)
+* Settings (sites, integrations, auth, roles, retention)
+
+**Seed data**
+
+* **Sites:** Serpentina FPSO, Jade
+* **Zones:** L2, L3, DMZ (each site) with SL-T targets
+* **Assets:** sample PLCs/HMI/Historians (vendor/model/firmware)
+* **Conduits:** L3↔DMZ, DMZ↔L2 with allowlist (Modbus/TCP, OPC-DA/UA, HTTPS)
+* **Policies/Events:** at least 10 seeded across both sites
+* **Risks:** 5 examples with SL-T & treatments
+* **Suppliers:** entry with 62443-2-4 profile and one access log
+* **Training:** a record per role
+* **Users/Roles:** admin, engineer, analyst, viewer
+
+**CSV import templates (generate files & UI upload)**
+
+* `assets.csv`: `site,name,ip,vendor,model,firmware,criticality,zone,tags`
+* `conduits.csv`: `site,name,src_zone,dst_zone,allowed_protocols`
+* `risks.csv`: `site,zone,conduit,scenario,likelihood,impact,sl_target,treatment,owner,next_review_at`
+
+**Security & hardening (must implement)**
+
+* mTLS option for collector; TLS everywhere; JWT with short TTL + refresh
+* Secret management via env; role-based route guards; rate limiting
+* Evidence Vault: object store with per-file SHA-256; hash chain per Audit Pack
+* Backups & quarterly restore test job (log result to KPI\_Snapshot)
+* Detailed **AuditLog** on all writes (before/after diff)
+
+**Integrations (stubs + test buttons)**
+
+* SMTP, Syslog, Webhook (SIEM/SOAR)
+* ITSM webhooks (ServiceNow/Jira) for incidents & change
+* Directory (SAML/OIDC/LDAP) toggle in Settings
+* USB hygiene gateway / firewall / historian syslog listeners (placeholders acceptable)
+
+**Acceptance criteria**
+
+* All endpoints documented (OpenAPI) and covered by auth & audit logging
+* “Build Audit Pack” produces a dated ZIP/PDF bundle with: policies→evidence index, risk register, zones+conduits, asset snapshot, vuln trend, incidents with RCA, MoC log, supplier attestations, training, KPIs, backup attestations
+* Collector can ingest a sample pcap and produce at least one baseline drift event
+* Seeded data visible for **Serpentina** and **Jade**; reports render without edits
+* CI runs unit tests for policy engine, risk scoring, KPI job, and evidence hashing
+
+**Developer tasks (create now)**
+
+1. Scaffold backend/UI/collector + Docker Compose
+2. Implement models, migrations, RBAC, AuditLog, OpenAPI docs
+3. Implement `/ingest/flows` and minimal policy engine (new asset, protocol outside allowlist)
+4. Generate seed data & CSV uploaders
+5. PDF report generators (Executive, Compliance, Ops) + “Build Audit Pack”
+6. Basic Helm chart values for prod
+
+---
+
+That’s it. Paste the brief into Replit and let it scaffold. If you want, I can also give you **sample PCAPs + seeded CSVs** for Serpentina & Jade to drop in immediately.

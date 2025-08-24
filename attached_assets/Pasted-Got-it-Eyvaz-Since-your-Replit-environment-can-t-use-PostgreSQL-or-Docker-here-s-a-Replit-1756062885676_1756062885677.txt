@@ -1,0 +1,180 @@
+Got it, Eyvaz. Since your Replit environment can’t use **PostgreSQL** or **Docker**, here’s a Replit-friendly brief you can paste directly into Replit chat. It keeps the **audit-grade CSMS** scope but swaps in **SQLite + single-process jobs** and pure Python/PDF so everything runs inside Replit.
+
+---
+
+# Build Brief — **OT-CSMS Lite (Replit-friendly, no Postgres/Docker/Redis)**
+
+**Goal**
+Ship a production-like prototype of an **OT Cyber Security Management System** that covers governance, risk, controls, incidents, MoC/exceptions, suppliers (62443-2-4), vulnerabilities, passive monitoring ingest, **Audit Pack** export, and KPI dashboards — seeded for **Serpentina FPSO** and **Jade** — **without** Docker/PostgreSQL/Redis.
+
+## Tech Stack (allowed on Replit)
+
+* **Backend:** Python 3.12, **FastAPI**, **SQLAlchemy** + **SQLite (WAL mode)**, **Alembic**, Pydantic v2
+* **Jobs/Scheduler:** FastAPI BackgroundTasks + **APScheduler** (SQLite job store)
+* **Frontend:** **React + Vite + TypeScript + Tailwind + shadcn/ui**
+* **Auth:** Local JWT (Auth0 optional later). RBAC roles: Viewer, Analyst, Engineer, Admin
+* **PDF/ZIP Reports:** reportlab (PDF), python-docx (optional), zipfile
+* **PCAP parsing (optional):** scapy or dpkt (header/flow metadata only)
+* **No Docker, No Postgres, No Redis**
+
+## Repo layout
+
+```
+/backend
+  /app (routers, services, deps, auth, rbac, logging)
+  /models (sqlalchemy)
+  /schemas (pydantic)
+  /migrations (alembic)
+  /jobs (apscheduler tasks: risk, kpis, baselines, reports)
+  /policy_engine (rule + anomaly evaluators)
+  /reports (pdf builders, audit pack zip)
+  main.py
+/ui
+  /src (pages, components, routes, auth, shadcn theme)
+  index.html
+  vite.config.ts
+/collector
+  agent.py (optional local sender; reads JSON/pcap and POSTs to /ingest/flows)
+/data (sqlite db, evidence, artifacts)
+/deploy (README only; no docker)
+```
+
+## Data model (SQLite)
+
+**Framework/Control**(id, framework, code, title, text, owner, applicability, review\_cadence\_days, last\_review\_at)
+**ControlEvidence**(id, control\_id, site, evidence\_uri, sha256, added\_by, added\_at)
+**Risk**(id, site, zone\_id?, conduit\_id?, scenario, likelihood, impact, score, sl\_target, treatment, residual, owner, next\_review\_at)
+**Zone**(id, site, name, desc, sl\_target)
+**Conduit**(id, site, name, src\_zone\_id, dst\_zone\_id, allowed\_protocols\_json)
+**Asset**(id, site, name, ip, vendor, model, firmware, criticality, zone\_id, tags\_json, first\_seen, last\_seen, risk\_score)
+**Vulnerability**(id, asset\_id, cve, severity, description, detected\_at, status, source)
+**PatchCampaign**(id, name, site, window\_start, window\_end, approval\_ref, status)
+**Policy**(id, name, type\[rule|anomaly], scope\_json, condition\_json, schedule, enabled, actions\_json)
+**Event**(id, policy\_id, asset\_id?, site, severity, summary, details\_json, occurred\_at, status, assignee, resolver\_comment, cluster\_id)
+**Incident**(id, title, site, severity, status, phase, timeline\_json, linked\_event\_ids\_json, artifacts\_json)
+**Baseline**(id, site, conduit\_id, baseline\_hash, created\_at)
+**Sensor**(id, site, name, status, last\_heartbeat, capabilities\_json, pairing\_token)
+**PCAPArtifact**(id, site, sensor\_id, uri, start\_ts, end\_ts, bytes, sha256, retention\_class)
+**Exception**(id, control\_id, description, risk\_compensation, expires\_at, approved\_by)
+**Supplier**(id, name, scope, contact, profile\_62443\_2\_4, last\_attestation\_at)
+**AccessLog**(id, supplier\_id, site, purpose, start\_ts, end\_ts, bastion\_ref, usb\_scan\_ref)
+**TrainingRecord**(id, user\_id, course, role, completed\_at, expires\_at)
+**User**(id, name, email, role, password\_hash, active)
+**AuditLog**(id, user\_id, ts, entity, entity\_id, action, before\_json, after\_json)
+**KPI\_Snapshot**(id, period\_start, period\_end, json\_blob)
+
+## Key backend endpoints
+
+* **Governance:** `/frameworks`, `/controls`, `/evidence`, `/exceptions`
+* **Risk & Segmentation:** `/risks`, `/zones`, `/conduits`, `/baselines`
+* **Inventory & Vulns:** `/assets`, `/vulns`, `/campaigns`
+* **Detection/Response:** `/policies`, `/events`, `/incidents`, `/reports/*`
+* **Suppliers:** `/suppliers`, `/accesslogs`
+* **Artifacts:** `/artifacts` (index + signed path), uploads under `/data/evidence`
+* **Ingest:** `/ingest/flows` (JSON or pcap upload → metadata extract)
+* **Admin:** `/users`, `/roles`, `/settings`, `/health`
+* **Everything write-path logs to `AuditLog` (diff old→new)**
+
+## Jobs (APScheduler)
+
+* **Risk recompute** (nightly): asset risk from recent events + vulns + criticality (decay function)
+* **KPI snapshot** (nightly): compute CSF/62443 KPIs
+* **Baseline check** (hourly): drift against conduit allowlist
+* **Report builders** (on demand + cron): Executive PDF, Compliance PDF, Ops PDF
+* **Evidence retention** (daily): enforce retention on `/data/artifacts`
+
+## Policy library — seed (enabled)
+
+* New asset discovered on a conduit
+* Protocol outside conduit allowlist (e.g., SMB on control conduit)
+* After-hours programming/config change
+* Firmware/hash change detected
+* New external peer to DMZ from L2/L3
+* USB gateway webhook: unscanned media (stub)
+
+## Incident workflow
+
+Phases: **Detect → Triage → Contain → Eradicate → Recover → Lessons**.
+Artifacts (pcap slice/config/photo), tasks, approvals. Post-incident actions can **open Risks** or **add Controls**.
+
+## Change & Exception (MoC)
+
+Request → approvals → time-boxed exception tied to **Control/Risk** → auto-expire → reminders → rollback evidence.
+
+## Reports (PDF + ZIP “Audit Pack”)
+
+* **Executive (monthly):** top risks, incident trends, open exceptions, supplier status
+* **Compliance (quarterly):** control coverage by framework, % zones meeting SL-T, evidence index
+* **Operations (weekly):** baseline drift, new assets, vuln burn-down, SLA breaches
+* **Audit Pack**: ZIP with PDFs + CSV/JSON exports + evidence hashes
+
+## UI (React)
+
+* **Overview** (cards, trends, “Build Audit Pack”)
+* **Frameworks & Controls** (map to IEC 62443/NIST/ISO27019/ISR, review dates, evidence links)
+* **Risk Register** (SUC → zones/conduits → SL-T → treatments → residual)
+* **Inventory** (table, detail tabs: Details/Vulns/Events/Neighbors)
+* **Network** (zones+conduits map, allowlist matrix, baseline drift list)
+* **Events & Policies** (list/cluster, builder, exclusions)
+* **Incidents** (lifecycle board, artifacts, RCA)
+* **Patch Campaigns** (windows, approvals, pre/post evidence)
+* **Suppliers** (2-4 profile, attestations, access logs)
+* **Reports** (Executive, Compliance, Ops)
+* **Settings** (sites, auth, roles, retention, integrations stubs)
+
+## Collector & ingest (no privileged interfaces)
+
+* Default to **passive**: JSON flows upload or PCAP header parsing in-app.
+* `POST /ingest/flows` accepts **either**:
+
+  * **JSON**:
+
+    ```json
+    {
+      "site":"Serpentina","sensor":"SPAN-01",
+      "conduit":"L3-DMZ","observed_at":"2025-08-24T18:00:00Z",
+      "flows":[{"src":"10.1.2.3","dst":"10.1.35.10","sp":502,"dp":502,"proto":"TCP","bytes":1840}]
+    }
+    ```
+  * **PCAP** file (multipart): backend extracts 5-tuple + sizes (scapy/dpkt), stores artifact index.
+
+## Seed data (on first run)
+
+* Sites: **Serpentina FPSO**, **Jade**
+* Zones per site: **L2**, **L3**, **DMZ** with SL-T
+* Conduits: L3↔DMZ, DMZ↔L2 with allowlist (Modbus/TCP, OPC-UA/DA, HTTPS)
+* Assets: PLCs/HMIs/Historians with vendor/model/firmware
+* Policies/Events: ≥10 examples across both sites
+* Risks: 5 examples with SL-T & treatments
+* Supplier: one with 62443-2-4 profile + access log
+* Users: admin/engineer/analyst/viewer (default passwords in `.env`)
+* Training: one per role
+
+## CSV import templates
+
+* `assets.csv`: `site,name,ip,vendor,model,firmware,criticality,zone,tags`
+* `conduits.csv`: `site,name,src_zone,dst_zone,allowed_protocols`
+* `risks.csv`: `site,zone,conduit,scenario,likelihood,impact,sl_target,treatment,owner,next_review_at`
+
+## Security & hardening (within Replit limits)
+
+* HTTPS if possible (Replit URL), JWT short TTL + refresh, role guards
+* SQLite in **WAL** mode; daily DB export to `/data/backups`
+* Evidence store under `/data/evidence` with SHA-256 per file; include hash list in Audit Pack
+* **AuditLog** for every write (store before/after JSON diffs)
+
+## Acceptance criteria
+
+* OpenAPI docs available and secured
+* “Build Audit Pack” generates a ZIP containing: Executive/Compliance/Ops PDFs, CSV exports (controls/risks/assets/vulns/events/incidents/MoC/suppliers/training), evidence hash manifest
+* Seed data loads; dashboards render; policy engine fires on a sample JSON/pcap ingest
+* KPI job runs and displays CSF/62443 metrics
+* All write actions appear in **AuditLog**
+
+---
+
+### One-line ask to Replit
+
+“Create **OT-CSMS Lite**: FastAPI + SQLite (WAL) + APScheduler backend, React+Vite+TS+Tailwind UI, JWT RBAC, evidence store, PDF/ZIP reports, passive ingest (/ingest/flows JSON/pcap), policy engine (new asset/protocol outside allowlist/after-hours change/firmware change), incidents + MoC/exceptions + suppliers (62443-2-4), KPIs, and an **Audit Pack** exporter — seeded for **Serpentina** and **Jade** — **no Docker, no Postgres, no Redis**.”
+
+If you want, I can also give you the **seed CSVs and a tiny sample PCAP** to upload so the demo lights up immediately.
