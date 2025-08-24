@@ -197,7 +197,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Evidence Upload
+  // Evidence endpoints
+  app.get("/api/evidence", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const siteId = req.query.site_id as string;
+      const evidence = await storage.listEvidenceVault(siteId);
+      res.json(evidence);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch evidence" });
+    }
+  });
+
   app.post("/api/evidence", authenticateToken, requireRole(['admin', 'engineer']), upload.single('file'), async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.file) {
@@ -227,6 +237,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
     } catch (error) {
       res.status(500).json({ error: "Failed to upload evidence" });
+    }
+  });
+
+  app.get("/api/evidence/:id/download", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const evidence = await storage.getEvidenceVault(req.params.id);
+      if (!evidence) {
+        return res.status(404).json({ error: "Evidence not found" });
+      }
+
+      // Check if file exists
+      const filePath = evidence.file_path;
+      try {
+        await fs.access(filePath);
+      } catch {
+        return res.status(404).json({ error: "File not found on disk" });
+      }
+
+      // Set headers for download
+      res.setHeader('Content-Disposition', `attachment; filename="${evidence.original_filename || evidence.filename}"`);
+      res.setHeader('Content-Type', evidence.mime_type || 'application/octet-stream');
+      
+      // Stream the file
+      const fileBuffer = await fs.readFile(filePath);
+      res.send(fileBuffer);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to download evidence" });
     }
   });
 

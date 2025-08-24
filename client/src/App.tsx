@@ -15,6 +15,7 @@ import Incidents from "@/pages/incidents";
 import Network from "@/pages/network";
 import Suppliers from "@/pages/suppliers";
 import Reports from "@/pages/reports";
+import Evidence from "@/pages/evidence";
 import Sidebar from "@/components/sidebar";
 import Header from "@/components/header";
 
@@ -90,6 +91,16 @@ function Router() {
       <Route path="/reports">
         <ProtectedRoute>
           <Reports />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/evidence">
+        <ProtectedRoute>
+          <Evidence />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/evidence-vault">
+        <ProtectedRoute>
+          <Evidence />
         </ProtectedRoute>
       </Route>
       <Route component={NotFound} />

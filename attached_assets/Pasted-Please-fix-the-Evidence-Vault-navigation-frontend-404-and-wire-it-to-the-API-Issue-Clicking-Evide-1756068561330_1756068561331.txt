@@ -1,0 +1,135 @@
+Please fix the Evidence Vault navigation (frontend 404) and wire it to the API
+
+Issue
+Clicking Evidence Vault shows a React 404 (“Did you forget to add the page to the router?”). This is a client-side routing gap.
+
+Do this:
+
+Add the route in React Router
+
+Register /evidence (and alias /evidence-vault if our sidebar points there).
+
+// src/routes.tsx (or wherever routes are defined)
+import EvidenceVaultPage from "@/pages/EvidenceVaultPage";
+
+children: [
+  // ...
+  { path: "/evidence", element: <EvidenceVaultPage /> },
+  { path: "/evidence-vault", element: <EvidenceVaultPage /> }, // alias (optional)
+  { path: "*", element: <div className="p-8">404 Page Not Found</div> }
+]
+
+
+Make sure the sidebar link matches the route
+
+// src/components/nav/Sidebar.tsx
+<NavLink to="/evidence" className="sidebar-item">Evidence Vault</NavLink>
+
+
+Create the page component (list + upload + download)
+Use our existing API endpoints. If our paths differ, update accordingly.
+
+// src/pages/EvidenceVaultPage.tsx
+import { useEffect, useState } from "react";
+
+type Evidence = {
+  id: string; site?: string; filename: string;
+  size_bytes: number; mime: string; sha256: string; created_at: string;
+};
+
+export default function EvidenceVaultPage() {
+  const [evidence, setEvidence] = useState<Evidence[]>([]);
+  const [file, setFile] = useState<File | null>(null);
+  const [site, setSite] = useState("Serpentina");
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    const res = await fetch(`/api/evidence?site=${encodeURIComponent(site)}`, { credentials: "include" });
+    const data = await res.json();
+    setEvidence(data.items ?? data);
+  }
+  useEffect(() => { load(); }, [site]);
+
+  async function upload() {
+    if (!file) return;
+    setBusy(true);
+    const form = new FormData();
+    form.append("file", file);
+    form.append("site", site);
+    const r = await fetch("/api/evidence/upload", { method: "POST", body: form, credentials: "include" });
+    setBusy(false);
+    if (r.ok) { setFile(null); load(); } else { alert("Upload failed"); }
+  }
+
+  return (
+    <div className="p-6 space-y-6">
+      <div className="flex items-center gap-3">
+        <h1 className="text-2xl font-semibold">Evidence Vault</h1>
+        <select value={site} onChange={e => setSite(e.target.value)} className="border rounded px-2 py-1">
+          <option>Serpentina</option><option>Jade</option>
+        </select>
+      </div>
+
+      <div className="rounded border p-4 flex items-center gap-3">
+        <input type="file" onChange={e => setFile(e.target.files?.[0] ?? null)} />
+        <button onClick={upload} disabled={!file || busy} className="px-3 py-1 rounded bg-blue-600 text-white disabled:opacity-50">
+          {busy ? "Uploading…" : "Upload"}
+        </button>
+      </div>
+
+      <div className="rounded border overflow-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-gray-50">
+            <tr><th className="p-2 text-left">File</th><th className="p-2 text-left">SHA-256</th><th className="p-2">Size</th><th className="p-2">Date</th><th className="p-2">Actions</th></tr>
+          </thead>
+          <tbody>
+          {evidence.map(ev => (
+            <tr key={ev.id} className="border-t">
+              <td className="p-2">{ev.filename}</td>
+              <td className="p-2 font-mono truncate max-w-[28ch]">{ev.sha256}</td>
+              <td className="p-2">{(ev.size_bytes/1024).toFixed(1)} KB</td>
+              <td className="p-2">{new Date(ev.created_at).toLocaleString()}</td>
+              <td className="p-2">
+                <a href={`/api/evidence/${ev.id}/download`} className="text-blue-600 underline">Download</a>
+              </td>
+            </tr>
+          ))}
+          {evidence.length === 0 && <tr><td className="p-3 text-gray-500" colSpan={5}>No evidence found.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+
+(If the API server also serves the UI) add SPA fallback
+Ensure non-API routes serve index.html so deep-links like /evidence load:
+
+// server.ts
+app.use("/api", apiRouter);
+app.use(express.static(path.join(__dirname, "../ui/dist")));
+app.get("*", (req, res) => {
+  if (req.path.startsWith("/api")) return res.status(404).end();
+  res.sendFile(path.join(__dirname, "../ui/dist/index.html"));
+});
+
+
+Confirm/align API endpoints
+
+GET /api/evidence?site=Serpentina|Jade → list with {id, filename, size_bytes, mime, sha256, created_at, site}
+
+POST /api/evidence/upload (multipart file, site) → 201 + record
+
+GET /api/evidence/:id/download → file stream
+If our paths differ, adjust the page fetch URLs.
+
+Acceptance criteria
+
+Navigating to Evidence Vault shows the page (no 404).
+
+List endpoint renders current evidence; upload adds a new row; download works.
+
+Deep-link to /evidence or /evidence-vault loads directly (no 404 on refresh).
+
+Network tab shows successful calls to /api/evidence*.
