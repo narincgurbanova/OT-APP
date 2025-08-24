@@ -1,8 +1,8 @@
-# OT-CSMS Pro
+# GEPZafiro OT Cybersecurity Program
 
 ## Overview
 
-OT-CSMS Pro is a comprehensive Operational Technology Cyber Security Management System designed for industrial environments. The system implements audit-grade security controls aligned with IEC 62443, NIST CSF 2.0, ISO 27019, and Dubai DESC ISR standards. It manages governance frameworks, risk assessment, asset inventory, incident response, network segmentation, supplier management, and compliance reporting for critical infrastructure operations.
+GEPZafiro OT Cybersecurity Program is a comprehensive Operational Technology Cyber Security Management System designed for industrial environments. The system implements audit-grade security controls aligned with IEC 62443, NIST CSF 2.0, ISO 27019, and Dubai DESC ISR standards. It manages governance frameworks, risk assessment, asset inventory, incident response, network segmentation, supplier management, and compliance reporting for critical infrastructure operations.
 
 ## User Preferences
 

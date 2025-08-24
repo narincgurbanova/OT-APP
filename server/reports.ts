@@ -91,7 +91,7 @@ export class ReportGenerator {
     doc.pipe(fs.createWriteStream(filePath));
 
     // Header
-    doc.fontSize(24).text('OT-CSMS Executive Summary Report', { align: 'center' });
+    doc.fontSize(24).text('GEPZafiro Executive Summary Report', { align: 'center' });
     doc.moveDown();
     doc.fontSize(12).text(`Report Period: ${options.startDate.toDateString()} - ${options.endDate.toDateString()}`, { align: 'center' });
     doc.text(`Generated: ${new Date().toLocaleString()}`, { align: 'center' });
@@ -170,7 +170,7 @@ export class ReportGenerator {
     const doc = new PDFDocument({ margin: 50 });
     doc.pipe(fs.createWriteStream(filePath));
 
-    doc.fontSize(24).text('OT-CSMS Compliance Report', { align: 'center' });
+    doc.fontSize(24).text('GEPZafiro Compliance Report', { align: 'center' });
     doc.moveDown();
     doc.fontSize(12).text(`Report Period: ${options.startDate.toDateString()} - ${options.endDate.toDateString()}`, { align: 'center' });
     doc.moveDown(2);
@@ -232,7 +232,7 @@ export class ReportGenerator {
     const doc = new PDFDocument({ margin: 50 });
     doc.pipe(fs.createWriteStream(filePath));
 
-    doc.fontSize(24).text('OT-CSMS Operations Report', { align: 'center' });
+    doc.fontSize(24).text('GEPZafiro Operations Report', { align: 'center' });
     doc.moveDown();
     doc.fontSize(12).text(`Report Period: ${options.startDate.toDateString()} - ${options.endDate.toDateString()}`, { align: 'center' });
     doc.moveDown(2);

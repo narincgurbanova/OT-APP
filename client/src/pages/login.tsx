@@ -34,9 +34,9 @@ export default function Login() {
               <Shield className="text-white h-8 w-8" />
             </div>
           </div>
-          <CardTitle className="text-2xl font-bold">OT-CSMS Pro</CardTitle>
+          <CardTitle className="text-2xl font-bold">GEPZafiro OT Cybersecurity Program</CardTitle>
           <p className="text-sm text-gray-600">
-            Operational Technology Cyber Security Management
+            Advanced Cybersecurity Management Platform
           </p>
         </CardHeader>
         <CardContent>
