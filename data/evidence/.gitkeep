@@ -1,0 +1,2 @@
+# This file ensures the evidence directory is tracked in git
+# Evidence files will be stored in subdirectories by year/month

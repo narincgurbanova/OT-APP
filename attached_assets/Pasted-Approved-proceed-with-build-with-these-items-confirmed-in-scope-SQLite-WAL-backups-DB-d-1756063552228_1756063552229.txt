@@ -1,0 +1,88 @@
+Approved — proceed with build, with these items confirmed in scope:
+
+SQLite (WAL) + backups
+
+DB: ./data/otcsms.db in WAL mode.
+
+Daily auto-backup to ./data/backups/ with timestamped filenames; keep ≥90 days.
+
+Monthly restore drill job that verifies a backup and logs result to KPI.
+
+Evidence Vault integrity
+
+Upload path: ./data/evidence/<yyyy>/<mm>/<uuid>.<ext>.
+
+Store sha256, size, MIME, uploader, timestamp.
+
+Hash manifest and hash-chain (prev_hash) included in every Audit Pack, plus a tiny CLI/endpoint to re-verify a pack.
+
+Max upload size & allowed types enforced; duplicate detection by hash.
+
+Audit logging (write path)
+
+Record who/when/where (IP/UA) and before/after JSON diff for every write (use jsondiffpatch).
+
+Store a short sha256 of the diff blob for tamper-evidence.
+
+Sensitive fields (passwords/keys) auto-redacted before logging.
+
+Security hardening
+
+JWT short TTL + refresh; password hashing with argon2/bcrypt.
+
+Role matrix enforced (Viewer/Analyst/Engineer/Admin); evidence download restricted to Engineer/Admin.
+
+Helmet, CORS (allow UI origin), and rate-limit on login + write APIs.
+
+Config via .env; no secrets in repo.
+
+OpenAPI & validation
+
+OpenAPI generated from zod/tsoa; served at /docs (auth required for non-GET).
+
+All request/response bodies validated with zod; consistent error schema.
+
+Scheduler reliability
+
+node-cron jobs with state persisted in SQLite (last_run/next_run/status).
+
+Concurrency guard (no overlapping) + structured logs.
+
+Flow ingest & policies
+
+POST /ingest/flows: JSON batches (cap: 10k flows/request) + optional PCAP upload (store file; header parsing later).
+
+Seed policies enabled:
+new asset, protocol outside allowlist, after-hours programming/change, firmware/hash change, new external peer to DMZ, USB-gateway webhook (stub).
+
+Seed & CSV
+
+Seed Serpentina and Jade; zones (L2/L3/DMZ with SL-T), conduits (L3↔DMZ, DMZ↔L2; Modbus/OPC/HTTPS), sample assets/risks/suppliers/users.
+
+CSV importers for assets.csv, conduits.csv, risks.csv (per the specified columns).
+
+Reports & Audit Pack
+
+Executive/Compliance/Ops PDFs via pdfkit; ZIP with CSV/JSON exports + hash manifest/chain.
+
+Each PDF shows site, date range, KPI snapshot IDs, and evidence counts.
+
+Time & locale
+
+Store timestamps in UTC; display per-site local time. (Default UI locale: Europe/Madrid for the operator dashboard.)
+
+Definition of Done (acceptance checks)
+
+Every write shows in audit_log with before/after diff and actor details.
+
+Uploading a sample JSON flow triggers a baseline drift event.
+
+Nightly KPI and risk jobs populate dashboard widgets.
+
+“Build Audit Pack” downloads a ZIP; verify endpoint/CLI confirms the manifest and chain.
+
+Daily DB backup file appears and the monthly restore drill logs “PASS”.
+
+OpenAPI docs generated; RBAC blocks restricted endpoints correctly.
+
+If Replit confirms these are in, you’re safe to approve.

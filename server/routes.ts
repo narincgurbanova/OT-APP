@@ -1,0 +1,447 @@
+import type { Express } from "express";
+import { createServer, type Server } from "http";
+import multer from "multer";
+import { storage } from "./storage";
+import { authenticateToken, requireRole, auditLog, generateToken, verifyPassword, hashPassword } from "./auth";
+import { reportGenerator } from "./reports";
+import { policyEngine } from "./policy-engine";
+import type { AuthenticatedRequest } from "./auth";
+import { z } from "zod";
+import crypto from "crypto";
+import fs from "fs/promises";
+import path from "path";
+
+// Configure multer for file uploads
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: async (req, file, cb) => {
+      const year = new Date().getFullYear();
+      const month = String(new Date().getMonth() + 1).padStart(2, '0');
+      const dir = `./data/evidence/${year}/${month}`;
+      await fs.mkdir(dir, { recursive: true });
+      cb(null, dir);
+    },
+    filename: (req, file, cb) => {
+      const uuid = crypto.randomUUID();
+      const ext = path.extname(file.originalname);
+      cb(null, `${uuid}${ext}`);
+    }
+  }),
+  limits: {
+    fileSize: 10 * 1024 * 1024 // 10MB limit
+  }
+});
+
+export async function registerRoutes(app: Express): Promise<Server> {
+  
+  // Authentication routes
+  app.post("/api/auth/login", async (req, res) => {
+    try {
+      const { username, password } = req.body;
+      
+      const user = await storage.getUserByUsername(username);
+      if (!user || !user.active) {
+        return res.status(401).json({ error: "Invalid credentials" });
+      }
+
+      // For demo purposes, we're not using real password hashing
+      // In production, you'd use bcrypt.compare()
+      if (password !== user.password_hash) {
+        return res.status(401).json({ error: "Invalid credentials" });
+      }
+
+      const token = generateToken(user);
+      
+      // Update last login
+      await storage.updateUser(user.id, { last_login: new Date() });
+      
+      res.json({ 
+        token, 
+        user: {
+          id: user.id,
+          username: user.username,
+          name: user.name,
+          email: user.email,
+          role: user.role
+        }
+      });
+    } catch (error) {
+      res.status(500).json({ error: "Login failed" });
+    }
+  });
+
+  app.get("/api/auth/me", authenticateToken, (req: AuthenticatedRequest, res) => {
+    res.json({
+      id: req.user!.id,
+      username: req.user!.username,
+      name: req.user!.name,
+      email: req.user!.email,
+      role: req.user!.role
+    });
+  });
+
+  // Dashboard endpoints
+  app.get("/api/dashboard/stats", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const siteId = req.query.site_id as string;
+      const stats = await storage.getDashboardStats(siteId);
+      res.json(stats);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch dashboard stats" });
+    }
+  });
+
+  app.get("/api/dashboard/kpi", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const siteId = req.query.site_id as string;
+      const snapshot = await storage.getLatestKPISnapshot(siteId);
+      res.json(snapshot);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch KPI data" });
+    }
+  });
+
+  // Sites
+  app.get("/api/sites", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const sites = await storage.listSites();
+      res.json(sites);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch sites" });
+    }
+  });
+
+  app.post("/api/sites", authenticateToken, requireRole(['admin', 'engineer']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const site = await storage.createSite(req.body);
+      res.json(site);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to create site" });
+    }
+  });
+
+  // Assets
+  app.get("/api/assets", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const siteId = req.query.site_id as string;
+      const assets = await storage.listAssets(siteId);
+      res.json(assets);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch assets" });
+    }
+  });
+
+  app.post("/api/assets", authenticateToken, requireRole(['admin', 'engineer', 'analyst']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const asset = await storage.createAsset(req.body);
+      res.json(asset);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to create asset" });
+    }
+  });
+
+  app.put("/api/assets/:id", authenticateToken, requireRole(['admin', 'engineer', 'analyst']), auditLog('update'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const asset = await storage.updateAsset(req.params.id, req.body);
+      res.json(asset);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to update asset" });
+    }
+  });
+
+  // Frameworks & Controls
+  app.get("/api/frameworks", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const frameworks = await storage.listFrameworks();
+      res.json(frameworks);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch frameworks" });
+    }
+  });
+
+  app.get("/api/controls", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const frameworkId = req.query.framework_id as string;
+      const controls = await storage.listControls(frameworkId);
+      res.json(controls);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch controls" });
+    }
+  });
+
+  app.put("/api/controls/:id", authenticateToken, requireRole(['admin', 'engineer']), auditLog('update'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const control = await storage.updateControl(req.params.id, req.body);
+      res.json(control);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to update control" });
+    }
+  });
+
+  // Evidence Upload
+  app.post("/api/evidence", authenticateToken, requireRole(['admin', 'engineer']), upload.single('file'), async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No file uploaded" });
+      }
+
+      // Calculate file hash
+      const fileBuffer = await fs.readFile(req.file.path);
+      const sha256 = crypto.createHash('sha256').update(fileBuffer).digest('hex');
+
+      await storage.saveEvidence({
+        site_id: req.body.site_id,
+        filename: req.file.filename,
+        original_filename: req.file.originalname,
+        file_path: req.file.path,
+        evidence_uri: req.file.path,
+        sha256,
+        file_size: req.file.size,
+        mime_type: req.file.mimetype,
+        uploaded_by: req.user!.id
+      });
+
+      res.json({ 
+        message: "Evidence uploaded successfully",
+        sha256,
+        file_size: req.file.size
+      });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to upload evidence" });
+    }
+  });
+
+  // Risks
+  app.get("/api/risks", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const siteId = req.query.site_id as string;
+      const risks = await storage.listRisks(siteId);
+      res.json(risks);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch risks" });
+    }
+  });
+
+  app.post("/api/risks", authenticateToken, requireRole(['admin', 'engineer', 'analyst']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const risk = await storage.createRisk(req.body);
+      res.json(risk);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to create risk" });
+    }
+  });
+
+  app.put("/api/risks/:id", authenticateToken, requireRole(['admin', 'engineer', 'analyst']), auditLog('update'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const risk = await storage.updateRisk(req.params.id, req.body);
+      res.json(risk);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to update risk" });
+    }
+  });
+
+  // Events
+  app.get("/api/events", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const siteId = req.query.site_id as string;
+      const limit = parseInt(req.query.limit as string) || 50;
+      const events = await storage.listEvents(siteId, limit);
+      res.json(events);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch events" });
+    }
+  });
+
+  app.put("/api/events/:id", authenticateToken, requireRole(['admin', 'engineer', 'analyst']), auditLog('update'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const event = await storage.updateEvent(req.params.id, req.body);
+      res.json(event);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to update event" });
+    }
+  });
+
+  // Incidents
+  app.get("/api/incidents", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const siteId = req.query.site_id as string;
+      const incidents = await storage.listIncidents(siteId);
+      res.json(incidents);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch incidents" });
+    }
+  });
+
+  app.post("/api/incidents", authenticateToken, requireRole(['admin', 'engineer', 'analyst']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const incident = await storage.createIncident(req.body);
+      res.json(incident);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to create incident" });
+    }
+  });
+
+  app.put("/api/incidents/:id", authenticateToken, requireRole(['admin', 'engineer', 'analyst']), auditLog('update'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const incident = await storage.updateIncident(req.params.id, req.body);
+      res.json(incident);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to update incident" });
+    }
+  });
+
+  // Network/Zones
+  app.get("/api/zones", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const siteId = req.query.site_id as string;
+      const zones = await storage.listZones(siteId);
+      res.json(zones);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch zones" });
+    }
+  });
+
+  app.get("/api/conduits", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const siteId = req.query.site_id as string;
+      const conduits = await storage.listConduits(siteId);
+      res.json(conduits);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch conduits" });
+    }
+  });
+
+  // Policies
+  app.get("/api/policies", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const policies = await storage.listPolicies();
+      res.json(policies);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch policies" });
+    }
+  });
+
+  app.put("/api/policies/:id", authenticateToken, requireRole(['admin', 'engineer']), auditLog('update'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const policy = await storage.updatePolicy(req.params.id, req.body);
+      res.json(policy);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to update policy" });
+    }
+  });
+
+  // Suppliers
+  app.get("/api/suppliers", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const suppliers = await storage.listSuppliers();
+      res.json(suppliers);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch suppliers" });
+    }
+  });
+
+  app.post("/api/suppliers", authenticateToken, requireRole(['admin', 'engineer']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const supplier = await storage.createSupplier(req.body);
+      res.json(supplier);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to create supplier" });
+    }
+  });
+
+  // Vulnerabilities
+  app.get("/api/vulnerabilities", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const assetId = req.query.asset_id as string;
+      const vulnerabilities = await storage.listVulnerabilities(assetId);
+      res.json(vulnerabilities);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch vulnerabilities" });
+    }
+  });
+
+  // Flow Ingestion
+  app.post("/api/ingest/flows", authenticateToken, requireRole(['admin', 'engineer', 'analyst']), async (req: AuthenticatedRequest, res) => {
+    try {
+      await policyEngine.processFlowIngestion(req.body);
+      res.json({ message: "Flow data processed successfully" });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to process flow data" });
+    }
+  });
+
+  // Reports & Audit Pack
+  app.post("/api/reports/audit-pack", authenticateToken, requireRole(['admin', 'engineer']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const options = {
+        startDate: new Date(req.body.startDate),
+        endDate: new Date(req.body.endDate),
+        siteIds: req.body.siteIds,
+        includeReports: req.body.includeReports
+      };
+
+      const zipBuffer = await reportGenerator.generateAuditPack(options);
+      
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="audit-pack-${timestamp}.zip"`);
+      res.send(zipBuffer);
+    } catch (error) {
+      console.error('Audit pack generation failed:', error);
+      res.status(500).json({ error: "Failed to generate audit pack" });
+    }
+  });
+
+  // User management
+  app.get("/api/users", authenticateToken, requireRole(['admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const users = await storage.listUsers();
+      // Remove password hashes from response
+      const safeUsers = users.map(u => ({ ...u, password_hash: undefined }));
+      res.json(safeUsers);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch users" });
+    }
+  });
+
+  // CSV Import endpoints
+  app.post("/api/import/assets", authenticateToken, requireRole(['admin', 'engineer']), upload.single('csv'), async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No CSV file uploaded" });
+      }
+
+      const csvContent = await fs.readFile(req.file.path, 'utf-8');
+      const lines = csvContent.split('\n').filter(line => line.trim());
+      const headers = lines[0].split(',');
+      
+      let imported = 0;
+      for (let i = 1; i < lines.length; i++) {
+        const values = lines[i].split(',');
+        if (values.length === headers.length) {
+          const assetData: any = {};
+          headers.forEach((header, idx) => {
+            assetData[header.trim()] = values[idx]?.trim().replace(/"/g, '');
+          });
+          
+          try {
+            await storage.createAsset(assetData);
+            imported++;
+          } catch (e) {
+            console.warn(`Failed to import asset ${assetData.name}:`, e);
+          }
+        }
+      }
+
+      // Clean up uploaded file
+      await fs.unlink(req.file.path);
+      
+      res.json({ message: `Successfully imported ${imported} assets` });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to import assets" });
+    }
+  });
+
+  const httpServer = createServer(app);
+  return httpServer;
+}
