@@ -1,7 +1,7 @@
 import { User } from '@shared/schema';
 
 export interface LoginCredentials {
-  username: string;
+  email: string;
   password: string;
 }
 

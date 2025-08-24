@@ -11,7 +11,7 @@ export default function Login() {
   const [, setLocation] = useLocation();
   const { login, isLoading } = useAuth();
   const [credentials, setCredentials] = useState({
-    username: "",
+    email: "",
     password: ""
   });
 
@@ -42,16 +42,16 @@ export default function Login() {
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <Label htmlFor="username">Username</Label>
+              <Label htmlFor="email">Email</Label>
               <Input
-                id="username"
-                type="text"
-                value={credentials.username}
-                onChange={(e) => setCredentials(prev => ({ ...prev, username: e.target.value }))}
-                placeholder="Enter your username"
+                id="email"
+                type="email"
+                value={credentials.email}
+                onChange={(e) => setCredentials(prev => ({ ...prev, email: e.target.value }))}
+                placeholder="Enter your email"
                 required
                 disabled={isLoading}
-                data-testid="input-username"
+                data-testid="input-email"
               />
             </div>
             <div>
@@ -80,10 +80,10 @@ export default function Login() {
           <div className="mt-6 p-4 bg-blue-50 rounded-lg">
             <p className="text-xs text-blue-800 font-medium mb-2">Demo Credentials:</p>
             <div className="text-xs text-blue-700 space-y-1">
-              <p>Admin: admin / admin123</p>
-              <p>Engineer: engineer / engineer123</p>
-              <p>Analyst: analyst / analyst123</p>
-              <p>Viewer: viewer / viewer123</p>
+              <p>Admin: admin@local / Admin!123</p>
+              <p>Engineer: engineer@local / Engineer!123</p>
+              <p>Analyst: analyst@local / Analyst!123</p>
+              <p>Viewer: viewer@local / Viewer!123</p>
             </div>
           </div>
         </CardContent>
