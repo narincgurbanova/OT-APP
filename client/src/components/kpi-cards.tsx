@@ -5,11 +5,12 @@ import { Shield, Flame, Server, Bug, TrendingUp, TrendingDown } from "lucide-rea
 import { Skeleton } from "@/components/ui/skeleton";
 
 interface DashboardStats {
-  active_incidents: number;
-  assets_monitored: number;
-  open_vulnerabilities: number;
-  security_level: string;
-  events_last_24h: number;
+  totalAssets: number | string;
+  criticalAssets: number | string;
+  openRisks: number | string;
+  highRisks: number | string;
+  openIncidents: number | string;
+  events24h: number | string;
 }
 
 export default function KPICards() {
@@ -60,13 +61,13 @@ export default function KPICards() {
         <CardContent className="p-6">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-gray-600">Security Level</p>
-              <p className="text-3xl font-bold text-gray-900 mt-2" data-testid="value-security-level">
-                {stats.security_level}
+              <p className="text-sm text-gray-600">High Risk Items</p>
+              <p className="text-3xl font-bold text-gray-900 mt-2" data-testid="value-high-risks">
+                {Number(stats.highRisks) || 0}
               </p>
               <p className="text-sm text-green-600 mt-1 flex items-center">
                 <TrendingUp className="w-3 h-3 mr-1" />
-                Meeting target
+                SL-2 Target
               </p>
             </div>
             <div className="w-12 h-12 bg-green-100 rounded-lg flex items-center justify-center">
@@ -81,13 +82,13 @@ export default function KPICards() {
         <CardContent className="p-6">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-gray-600">Active Incidents</p>
-              <p className="text-3xl font-bold text-gray-900 mt-2" data-testid="value-active-incidents">
-                {stats.active_incidents}
+              <p className="text-sm text-gray-600">Open Incidents</p>
+              <p className="text-3xl font-bold text-gray-900 mt-2" data-testid="value-open-incidents">
+                {Number(stats.openIncidents) || 0}
               </p>
               <p className="text-sm text-amber-600 mt-1 flex items-center">
                 <TrendingUp className="w-3 h-3 mr-1" />
-                {Math.floor(stats.active_incidents * 0.3)} high severity
+                {Number(stats.criticalAssets) || 0} critical assets
               </p>
             </div>
             <div className="w-12 h-12 bg-amber-100 rounded-lg flex items-center justify-center">
@@ -104,11 +105,11 @@ export default function KPICards() {
             <div>
               <p className="text-sm text-gray-600">Assets Monitored</p>
               <p className="text-3xl font-bold text-gray-900 mt-2" data-testid="value-assets-monitored">
-                {stats.assets_monitored.toLocaleString()}
+                {Number(stats.totalAssets || 0).toLocaleString()}
               </p>
               <p className="text-sm text-blue-600 mt-1 flex items-center">
                 <TrendingUp className="w-3 h-3 mr-1" />
-                {Math.floor(stats.events_last_24h * 0.1)} new this week
+                {Number(stats.events24h) || 0} events today
               </p>
             </div>
             <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center">
@@ -123,13 +124,13 @@ export default function KPICards() {
         <CardContent className="p-6">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-gray-600">Open Vulnerabilities</p>
-              <p className="text-3xl font-bold text-gray-900 mt-2" data-testid="value-open-vulnerabilities">
-                {stats.open_vulnerabilities}
+              <p className="text-sm text-gray-600">Open Risks</p>
+              <p className="text-3xl font-bold text-gray-900 mt-2" data-testid="value-open-risks">
+                {Number(stats.openRisks) || 0}
               </p>
               <p className="text-sm text-red-600 mt-1 flex items-center">
                 <TrendingDown className="w-3 h-3 mr-1" />
-                {Math.floor(stats.open_vulnerabilities * 0.2)} critical
+                {Number(stats.highRisks) || 0} high severity
               </p>
             </div>
             <div className="w-12 h-12 bg-red-100 rounded-lg flex items-center justify-center">
