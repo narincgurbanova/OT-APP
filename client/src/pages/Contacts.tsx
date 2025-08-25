@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import CSVImportDialog from "@/components/CSVImportDialog";
+import AddContactModal from "@/components/AddContactModal";
 
 interface Contact {
   id: string;
@@ -44,6 +45,7 @@ export default function Contacts() {
   const [selectedPosition, setSelectedPosition] = useState("all");
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [importType, setImportType] = useState<'organizations' | 'contacts' | 'contact-assignments'>('contacts');
+  const [addContactModalOpen, setAddContactModalOpen] = useState(false);
 
   // Fetch sites for filtering
   const { data: sites } = useQuery({
@@ -144,7 +146,10 @@ export default function Contacts() {
             <Download className="w-4 h-4 mr-2" />
             Export vCard
           </Button>
-          <Button data-testid="button-add-contact">
+          <Button 
+            onClick={() => setAddContactModalOpen(true)}
+            data-testid="button-add-contact"
+          >
             <Plus className="w-4 h-4 mr-2" />
             Add Contact
           </Button>
@@ -370,6 +375,11 @@ export default function Contacts() {
         importType={importType}
         title={`Import ${importType.replace('-', ' ').replace(/\b\w/g, l => l.toUpperCase())}`}
         description={`Upload a CSV file to import ${importType.replace('-', ' ')}`}
+      />
+
+      <AddContactModal
+        isOpen={addContactModalOpen}
+        onClose={() => setAddContactModalOpen(false)}
       />
     </div>
   );

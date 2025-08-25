@@ -1,0 +1,173 @@
+“Fix Add Contact modal (create + assign)”
+
+Issue
+
+The Add Contact modal doesn’t create a new contact. No row is added to the table and KPIs stay at 0.
+
+Expected
+
+Submitting the form creates/updates a contact, then (optionally) prompts to Assign to Site/Position, and the list refreshes.
+
+1) Backend: implement robust create/UPSERT
+
+Endpoint
+
+POST /api/contacts          (Admin, Engineer)
+
+
+Behavior
+
+Accept JSON { first_name, last_name, email, phone?, title?, role_tag?, org_id? | org_name?, org_type? }
+
+If org_id missing and org_name provided → find OR create organization
+
+match on LOWER(org_name); default org_type='vendor'|'client'|'site'|'other' (use org_type if given)
+
+UPSERT by LOWER(email):
+
+If exists → update fields provided (don’t blank out others)
+
+If new → insert
+
+Return { id, first_name, last_name, email, org_name, ... }
+
+Always audit-log before/after JSON
+
+Sample (Node/PG)
+
+// controller: createOrUpsertContact
+const email = req.body.email?.trim();
+if (!email) return res.status(400).json({message:"email required"});
+if (!req.body.first_name || !req.body.last_name)
+  return res.status(400).json({message:"first_name and last_name required"});
+
+// resolve org
+let orgId = req.body.org_id || null;
+if (!orgId && req.body.org_name) {
+  const name = req.body.org_name.trim();
+  const type = (req.body.org_type || 'other').toLowerCase();
+  const org = await db.oneOrNone(
+    `SELECT id FROM organizations WHERE lower(org_name)=lower($1)`, [name]
+  );
+  orgId = org?.id || (await db.one(
+    `INSERT INTO organizations (org_name, org_type) VALUES ($1,$2) RETURNING id`, [name, type]
+  )).id;
+}
+
+// upsert contact
+const c = await db.one(
+`INSERT INTO contacts (first_name,last_name,email,phone,org_id,title,role_tag)
+ VALUES ($1,$2,$3,$4,$5,$6,$7)
+ ON CONFLICT (email) DO UPDATE SET
+   first_name=EXCLUDED.first_name,
+   last_name=EXCLUDED.last_name,
+   phone=COALESCE(EXCLUDED.phone, contacts.phone),
+   org_id=COALESCE(EXCLUDED.org_id, contacts.org_id),
+   title=COALESCE(EXCLUDED.title, contacts.title),
+   role_tag=COALESCE(EXCLUDED.role_tag, contacts.role_tag)
+ RETURNING id, first_name,last_name,email,phone,title,role_tag,org_id`,
+ [req.body.first_name, req.body.last_name, email, req.body.phone || null, orgId, req.body.title || null, req.body.role_tag || null]
+);
+
+res.json(c);
+
+
+Common server pitfalls to avoid
+
+Missing JSON parser: app.use(express.json({limit:'2mb'}));
+
+Route path mismatch (/contacts/new vs /contacts)
+
+RBAC order: auth middleware must run before handler
+
+Unique email errors → handle with UPSERT (above)
+
+2) Frontend: submit JSON, not FormData
+// AddContactModal.tsx
+const onSave = async () => {
+  if (!form.email || !form.first_name || !form.last_name) {
+    toast.error("First, last, and email are required"); return;
+  }
+  setBusy(true);
+  try {
+    await apiRequest("/api/contacts", {
+      method: "POST",
+      data: {
+        first_name: form.first_name.trim(),
+        last_name: form.last_name.trim(),
+        email: form.email.trim(),
+        phone: form.phone || null,
+        title: form.title || null,
+        role_tag: form.role_tag || null,
+        // If org picker returns id, send org_id; if it's free text, send org_name/type
+        org_id: form.org?.id ?? undefined,
+        org_name: form.org?.name ?? form.org_name ?? undefined,
+        org_type: form.org?.type ?? form.org_type ?? undefined,
+      }
+    });
+    // refresh lists + KPIs
+    queryClient.invalidateQueries({queryKey:["contacts", siteId]});
+    queryClient.invalidateQueries({queryKey:["contactsSummary", siteId]});
+    // optional: prompt to assign now
+    openAssignDialog(/* email */ form.email);
+    onClose(true);
+  } catch (e:any) {
+    toast.error(e.message || "Failed to create contact");
+  } finally { setBusy(false); }
+};
+
+
+Org picker UX
+
+Use a creatable select:
+
+If user picks an existing org → set {id,name,type}
+
+If user types a new one → set {name, type: 'vendor'|'client'|'other'}
+
+3) Optional: one-click “Save + Assign”
+
+After successful create/UPSERT, open Assign to Site dialog prefilled with:
+
+Site = current site filter (if not All Sites)
+
+Positions dropdown (e.g., OIM, SCADA Engineer, Vendor – Turbine Controls)
+
+is_primary toggle & on_call (yes/rotation/no)
+
+Endpoint must exist:
+
+POST /api/contact-assignments
+{ contact_email, site, position, is_primary, on_call }
+
+4) Acceptance criteria
+
+Add Contact with (first, last, email, org) creates a row and appears immediately in Contact Directory.
+
+If the email already exists, the record updates (title/phone/org), not duplicate.
+
+After “Save + Assign”, the contact shows an assignment chip for that site.
+
+KPIs update: Total Contacts, Vendor Contacts, On-Call Coverage, Coverage Gaps.
+
+Incidents “Add stakeholder” and Remote Access “Attach contact” list the new contact.
+
+5) Quick test (API)
+TOKEN=$(curl -s https://<host>/api/auth/login \
+ -H "Content-Type: application/json" \
+ -d '{"email":"admin@local","password":"Admin!123"}' | jq -r .access_token)
+
+# Create org (if needed)
+curl -s -X POST https://<host>/api/organizations \
+ -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+ -d '{"org_name":"Petrofac","org_type":"vendor"}'
+
+# Create contact
+curl -s -X POST https://<host>/api/contacts \
+ -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+ -d '{"first_name":"Test","last_name":"User","email":"test.user@petrofac.com","org_name":"Petrofac","title":"OIM","role_tag":"operations"}' | jq
+
+# Assign
+curl -s -X POST https://<host>/api/contact-assignments \
+ -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+ -d '{"contact_email":"test.user@petrofac.com","site":"Jade Offshore Facility","position":"Offshore Installation Manager","is_primary":true,"on_call":"rotation"}' | jq

@@ -2485,6 +2485,107 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Contacts endpoints
+  app.post("/api/contacts", authenticateToken, requireRole(['admin', 'engineer']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { first_name, last_name, email, phone, title, role_tag, org_id, org_name, org_type } = req.body;
+      
+      // Validate required fields
+      if (!email?.trim() || !first_name?.trim() || !last_name?.trim()) {
+        return res.status(400).json({ error: "first_name, last_name, and email are required" });
+      }
+      
+      const trimmedEmail = email.trim().toLowerCase();
+      
+      // Resolve organization
+      let resolvedOrgId = org_id || null;
+      if (!resolvedOrgId && org_name?.trim()) {
+        const orgName = org_name.trim();
+        const orgTypeValue = org_type || 'vendor';
+        
+        // Find existing organization
+        const existingOrg = await db
+          .select()
+          .from(schema.organizations)
+          .where(sql`lower(${schema.organizations.org_name}) = lower(${orgName})`)
+          .limit(1);
+          
+        if (existingOrg.length > 0) {
+          resolvedOrgId = existingOrg[0].id;
+        } else {
+          // Create new organization
+          const newOrg = await db.insert(schema.organizations).values({
+            org_name: orgName,
+            org_type: orgTypeValue,
+            notes: null
+          }).returning();
+          resolvedOrgId = newOrg[0].id;
+        }
+      }
+      
+      // UPSERT contact
+      const contactData = {
+        first_name: first_name.trim(),
+        last_name: last_name.trim(),
+        email: trimmedEmail,
+        phone: phone?.trim() || null,
+        title: title?.trim() || null,
+        role_tag: role_tag?.trim() || null,
+        org_id: resolvedOrgId
+      };
+      
+      // Check if contact exists
+      const existingContact = await db
+        .select()
+        .from(schema.contacts)
+        .where(sql`lower(${schema.contacts.email}) = lower(${trimmedEmail})`)
+        .limit(1);
+        
+      let contact;
+      if (existingContact.length > 0) {
+        // Update existing contact
+        contact = await db
+          .update(schema.contacts)
+          .set({
+            first_name: contactData.first_name,
+            last_name: contactData.last_name,
+            phone: contactData.phone || existingContact[0].phone,
+            title: contactData.title || existingContact[0].title,
+            role_tag: contactData.role_tag || existingContact[0].role_tag,
+            org_id: contactData.org_id || existingContact[0].org_id
+          })
+          .where(eq(schema.contacts.id, existingContact[0].id))
+          .returning();
+      } else {
+        // Insert new contact
+        contact = await db.insert(schema.contacts).values(contactData).returning();
+      }
+      
+      // Fetch contact with organization info
+      const contactWithOrg = await db
+        .select({
+          id: schema.contacts.id,
+          first_name: schema.contacts.first_name,
+          last_name: schema.contacts.last_name,
+          email: schema.contacts.email,
+          phone: schema.contacts.phone,
+          title: schema.contacts.title,
+          role_tag: schema.contacts.role_tag,
+          org_id: schema.contacts.org_id,
+          org_name: schema.organizations.org_name,
+          org_type: schema.organizations.org_type
+        })
+        .from(schema.contacts)
+        .leftJoin(schema.organizations, eq(schema.contacts.org_id, schema.organizations.id))
+        .where(eq(schema.contacts.id, contact[0].id))
+        .limit(1);
+      
+      res.json(contactWithOrg[0]);
+    } catch (error) {
+      console.error('Failed to create contact:', error);
+      res.status(500).json({ error: "Failed to create contact" });
+    }
+  });
+
   app.get("/api/contacts", authenticateToken, requireRole(['viewer', 'analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
     try {
       const { site_id, org_type, position, search } = req.query;
