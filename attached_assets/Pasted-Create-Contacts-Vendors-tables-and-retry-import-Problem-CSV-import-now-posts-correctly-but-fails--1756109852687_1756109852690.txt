@@ -1,0 +1,111 @@
+Create Contacts/Vendors tables and retry import”
+
+Problem
+CSV import now posts correctly, but fails because the DB has no organizations table (and related tables).
+
+Please:
+
+1) Run this SQL migration (PostgreSQL)
+-- Enable UUID generation (use either pgcrypto or uuid-ossp)
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+-- CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- 1) Organizations (client/vendor/site/other)
+CREATE TABLE IF NOT EXISTS organizations (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),      -- or uuid_generate_v4()
+  org_name    text NOT NULL,
+  org_type    text NOT NULL CHECK (org_type IN ('client','vendor','site','other')),
+  notes       text,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+-- case-insensitive uniqueness on name
+CREATE UNIQUE INDEX IF NOT EXISTS ux_organizations_name_ci ON organizations (lower(org_name));
+
+-- 2) Contacts (people)
+CREATE TABLE IF NOT EXISTS contacts (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  first_name  text NOT NULL,
+  last_name   text NOT NULL,
+  email       text NOT NULL UNIQUE,
+  phone       text,
+  org_id      uuid REFERENCES organizations(id) ON DELETE SET NULL,
+  title       text,
+  role_tag    text,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contacts_email_ci ON contacts (lower(email));
+
+-- 3) Contact assignments (who holds which position at which site)
+-- Assumes 'sites' table already exists.
+CREATE TABLE IF NOT EXISTS contact_assignments (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  contact_id  uuid NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+  site_id     uuid NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+  position    text NOT NULL,
+  is_primary  boolean NOT NULL DEFAULT false,
+  on_call     text NOT NULL DEFAULT 'no',  -- 'no' | 'yes' | 'rotation' | 'as-needed'
+  start_date  date,
+  end_date    date,
+  notes       text
+);
+CREATE INDEX IF NOT EXISTS ix_contact_assignments_site ON contact_assignments(site_id);
+CREATE INDEX IF NOT EXISTS ix_contact_assignments_position ON contact_assignments(lower(position));
+CREATE UNIQUE INDEX IF NOT EXISTS ux_contact_assignments_unique
+  ON contact_assignments(contact_id, site_id, lower(position));
+
+-- 4) (Optional) Link contacts to remote access sessions
+-- CREATE TABLE IF NOT EXISTS remote_session_contacts (
+--   session_id uuid NOT NULL REFERENCES remote_sessions(id) ON DELETE CASCADE,
+--   contact_id uuid NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+--   PRIMARY KEY (session_id, contact_id)
+-- );
+
+2) Ensure the import handlers resolve names → IDs
+
+org_name → find or create in organizations (by LOWER(org_name)).
+
+site → resolve to sites.id using case-insensitive match on name/display_name.
+
+UPSERT rules:
+
+organizations: by LOWER(org_name)
+
+contacts: by LOWER(email)
+
+assignments: by composite (contact_id, site_id, lower(position))
+
+3) Retry imports in this order
+
+Organizations
+
+organizations_jade.csv
+
+vendors_organizations.csv
+
+Contacts
+
+contacts_jade.csv
+
+vendors_contacts.csv
+
+Assignments
+
+contact_assignments_jade.csv
+
+vendors_assignments.csv
+
+(If you want to test first, use the tiny samples: orgs_min.csv, contacts_min.csv, assignments_min.csv.)
+
+4) Acceptance checks
+
+No more “relation … does not exist” errors.
+
+Success modal shows Inserted / Updated / Skipped counts.
+
+Contacts page shows non-zero totals and vendor counts.
+
+Filter Site = Jade Offshore Facility displays OIM/SCADA contacts.
+
+Suppliers show linked vendor contacts.
+
+Incidents stakeholder picker and Remote Access Sessions contact picker list these contacts.
