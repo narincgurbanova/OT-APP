@@ -3344,7 +3344,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const offset = (Number(page) - 1) * Number(limit);
       const items = await query
-        .orderBy(desc(schema.intel_items.first_seen))
+        .orderBy(sql`${schema.intel_items.first_seen} DESC`)
         .limit(Number(limit))
         .offset(offset);
 
@@ -3425,7 +3425,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const actions = await db.select()
         .from(schema.intel_actions)
         .where(eq(schema.intel_actions.item_id, id))
-        .orderBy(desc(schema.intel_actions.created_at));
+        .orderBy(sql`${schema.intel_actions.created_at} DESC`);
 
       res.json({ ...item, matches, actions });
     } catch (error) {
