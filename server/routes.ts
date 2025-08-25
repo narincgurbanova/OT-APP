@@ -668,6 +668,40 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Patch Campaigns
+  app.get("/api/patches", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const siteId = req.query.site_id as string;
+      const status = req.query.status as string;
+      const campaigns = await storage.listPatchCampaigns(siteId, status);
+      res.json(campaigns);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch patch campaigns" });
+    }
+  });
+
+  app.post("/api/patches", authenticateToken, requireRole(['admin', 'engineer']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const campaignData = {
+        ...req.body,
+        created_by: req.user!.id
+      };
+      const campaign = await storage.createPatchCampaign(campaignData);
+      res.json(campaign);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to create patch campaign" });
+    }
+  });
+
+  app.put("/api/patches/:id", authenticateToken, requireRole(['admin', 'engineer']), auditLog('update'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const campaign = await storage.updatePatchCampaign(req.params.id, req.body);
+      res.json(campaign);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to update patch campaign" });
+    }
+  });
+
   // Flow Ingestion
   app.post("/api/ingest/flows", authenticateToken, requireRole(['admin', 'engineer', 'analyst']), async (req: AuthenticatedRequest, res) => {
     try {

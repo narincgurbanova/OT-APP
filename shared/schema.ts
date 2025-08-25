@@ -175,6 +175,20 @@ export const vulnerabilities = pgTable("vulnerabilities", {
   assetSeverityIdx: index("vulnerabilities_asset_severity_idx").on(table.asset_id, table.severity.desc()),
 }));
 
+export const patch_campaigns = pgTable("patch_campaigns", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  site_id: varchar("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  description: text("description"),
+  window_start: timestamp("window_start"),
+  window_end: timestamp("window_end"),
+  status: text("status").notNull().default("Planned"), // Planned, In Progress, Completed, Deferred
+  created_by: varchar("created_by").notNull().references(() => users.id),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+}, (table) => ({
+  siteStatusIdx: index("patch_campaigns_site_status_idx").on(table.site_id, table.status),
+}));
+
 // Policies
 export const policies = pgTable("policies", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -452,6 +466,9 @@ export type Risk = typeof risks.$inferSelect;
 export type InsertRisk = typeof risks.$inferInsert;
 export type Vulnerability = typeof vulnerabilities.$inferSelect;
 export type InsertVulnerability = typeof vulnerabilities.$inferInsert;
+
+export type PatchCampaign = typeof patch_campaigns.$inferSelect;
+export type InsertPatchCampaign = typeof patch_campaigns.$inferInsert;
 export type Policy = typeof policies.$inferSelect;
 export type InsertPolicy = typeof policies.$inferInsert;
 export type Event = typeof events.$inferSelect;
@@ -523,6 +540,11 @@ export const insertRiskSchema = createInsertSchema(risks).omit({ id: true, creat
 export const insertVulnerabilitySchema = createInsertSchema(vulnerabilities).omit({ 
   id: true, 
   detected_at: true 
+});
+
+export const insertPatchCampaignSchema = createInsertSchema(patch_campaigns).omit({ 
+  id: true, 
+  created_at: true 
 });
 export const insertPolicySchema = createInsertSchema(policies).omit({ id: true, created_at: true });
 export const insertEventSchema = createInsertSchema(events).omit({ 

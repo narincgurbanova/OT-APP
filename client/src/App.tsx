@@ -18,6 +18,7 @@ import Reports from "@/pages/reports";
 import Evidence from "@/pages/evidence";
 import Exceptions from "@/pages/exceptions";
 import Vulnerabilities from "@/pages/vulnerabilities";
+import PatchCampaigns from "@/pages/patch-campaigns";
 import Sidebar from "@/components/sidebar";
 import Header from "@/components/header";
 
@@ -113,6 +114,16 @@ function Router() {
       <Route path="/vulnerabilities">
         <ProtectedRoute>
           <Vulnerabilities />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/patches">
+        <ProtectedRoute>
+          <PatchCampaigns />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/patch-campaigns">
+        <ProtectedRoute>
+          <PatchCampaigns />
         </ProtectedRoute>
       </Route>
       <Route component={NotFound} />

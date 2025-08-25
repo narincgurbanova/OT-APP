@@ -1,0 +1,168 @@
+Please fix the Patch Campaigns (“/patches”) 404 and wire it to the API
+
+1) Add the route(s)
+
+// src/routes.tsx (or wherever the router is defined)
+import PatchCampaignsPage from "@/pages/PatchCampaignsPage";
+
+children: [
+  // ...
+  { path: "/patches", element: <PatchCampaignsPage /> },
+  { path: "/patch-campaigns", element: <PatchCampaignsPage /> }, // alias (optional)
+  { path: "*", element: <div className="p-8">404 Page Not Found</div> }
+];
+
+
+2) Ensure the sidebar link matches
+
+// src/components/nav/Sidebar.tsx
+<NavLink to="/patches" className="sidebar-item">Patch Campaigns</NavLink>
+
+
+3) Create a minimal working page (list + create + status update)
+
+// src/pages/PatchCampaignsPage.tsx
+import { useEffect, useState } from "react";
+
+type Campaign = {
+  id: string;
+  site: string;                 // "Serpentina FPSO" | "Jade Offshore Facility"
+  name: string;
+  window_start?: string;
+  window_end?: string;
+  status: "Planned" | "In Progress" | "Completed" | "Deferred";
+  assets_count: number;
+  created_at: string;
+};
+
+export default function PatchCampaignsPage() {
+  const [site, setSite] = useState("Serpentina FPSO");
+  const [status, setStatus] = useState<string>("Planned");
+  const [items, setItems] = useState<Campaign[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [name, setName] = useState("");
+
+  async function load() {
+    const qs = new URLSearchParams({ site, status }).toString();
+    const res = await fetch(`/api/patches?${qs}`, { credentials: "include" });
+    setItems(await res.json());
+  }
+  useEffect(() => { load(); }, [site, status]);
+
+  async function create() {
+    if (!name.trim()) return;
+    setBusy(true);
+    const r = await fetch(`/api/patches`, {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      credentials: "include",
+      body: JSON.stringify({ site, name })
+    });
+    setBusy(false);
+    if (r.ok) { setName(""); load(); } else { alert("Create failed"); }
+  }
+
+  async function setStatus(id: string, next: Campaign["status"]) {
+    setBusy(true);
+    const r = await fetch(`/api/patches/${id}`, {
+      method: "PUT",
+      headers: {"Content-Type":"application/json"},
+      credentials: "include",
+      body: JSON.stringify({ status: next })
+    });
+    setBusy(false);
+    if (r.ok) load();
+  }
+
+  return (
+    <div className="p-6 space-y-4">
+      <h1 className="text-2xl font-semibold">Patch Campaigns</h1>
+      <div className="flex gap-3 items-center">
+        <select value={site} onChange={e=>setSite(e.target.value)} className="border rounded px-2 py-1">
+          <option>Serpentina FPSO</option>
+          <option>Jade Offshore Facility</option>
+        </select>
+        <select value={status} onChange={e=>setStatus(e.target.value)} className="border rounded px-2 py-1">
+          <option>Planned</option><option>In Progress</option>
+          <option>Completed</option><option>Deferred</option>
+        </select>
+        <input value={name} onChange={e=>setName(e.target.value)} placeholder="New campaign name"
+               className="border rounded px-2 py-1" />
+        <button onClick={create} disabled={busy || !name.trim()} className="px-3 py-1 rounded bg-blue-600 text-white disabled:opacity-50">
+          Create
+        </button>
+      </div>
+
+      <div className="rounded border overflow-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-gray-50">
+            <tr>
+              <th className="p-2 text-left">Name</th>
+              <th className="p-2">Site</th>
+              <th className="p-2">Window</th>
+              <th className="p-2">Assets</th>
+              <th className="p-2">Status</th>
+              <th className="p-2">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map(c => (
+              <tr key={c.id} className="border-t">
+                <td className="p-2">{c.name}</td>
+                <td className="p-2">{c.site}</td>
+                <td className="p-2">
+                  {c.window_start ? new Date(c.window_start).toLocaleString() : "—"} →{" "}
+                  {c.window_end ? new Date(c.window_end).toLocaleString() : "—"}
+                </td>
+                <td className="p-2 text-center">{c.assets_count}</td>
+                <td className="p-2">{c.status}</td>
+                <td className="p-2 space-x-2">
+                  <button onClick={()=>setStatus(c.id,"In Progress")} className="px-2 py-1 border rounded">Start</button>
+                  <button onClick={()=>setStatus(c.id,"Completed")} className="px-2 py-1 border rounded">Complete</button>
+                  <button onClick={()=>setStatus(c.id,"Deferred")} className="px-2 py-1 border rounded">Defer</button>
+                </td>
+              </tr>
+            ))}
+            {items.length === 0 && <tr><td colSpan={6} className="p-3 text-gray-500">No campaigns found.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+
+4) Backend endpoints (ensure these exist)
+
+GET    /api/patches?site=<name>&status=<Planned|In%20Progress|Completed|Deferred>
+POST   /api/patches                   // { site, name, window_start?, window_end? }
+PUT    /api/patches/:id               // { name?, status?, window_start?, window_end? }
+POST   /api/patches/:id/assets        // { asset_ids: [] } (attach assets to campaign)
+POST   /api/patches/:id/evidence      // multipart upload → link to Evidence Vault
+POST   /api/patches/import            // CSV import (optional)
+
+
+All write endpoints must record an AuditLog before/after diff.
+
+Return the Campaign shape used in the page.
+
+5) SPA fallback (only if API serves UI)
+
+// server.ts
+app.use("/api", apiRouter);
+app.use(express.static(path.join(__dirname, "../ui/dist")));
+app.get("*", (req, res) => {
+  if (req.path.startsWith("/api")) return res.status(404).end();
+  res.sendFile(path.join(__dirname, "../ui/dist/index.html"));
+});
+
+
+6) Acceptance criteria
+
+Navigating to /patches renders the page (no 404).
+
+Creating a campaign works; status updates persist and are visible after refresh.
+
+Deep-link refresh on /patches also works.
+
+Evidence uploads for a campaign appear in the Evidence Vault and on the campaign’s detail (if you add a detail view later).

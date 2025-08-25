@@ -60,6 +60,11 @@ export interface IStorage {
   createVulnerability(vuln: schema.InsertVulnerability): Promise<schema.Vulnerability>;
   updateVulnerability(id: string, updates: Partial<schema.InsertVulnerability>): Promise<schema.Vulnerability>;
 
+  // Patch campaign management
+  listPatchCampaigns(siteId?: string, status?: string): Promise<any[]>;
+  createPatchCampaign(campaign: schema.InsertPatchCampaign): Promise<schema.PatchCampaign>;
+  updatePatchCampaign(id: string, updates: Partial<schema.InsertPatchCampaign>): Promise<schema.PatchCampaign>;
+
   // Policy management  
   listPolicies(): Promise<schema.Policy[]>;
   createPolicy(policy: schema.InsertPolicy): Promise<schema.Policy>;
@@ -338,6 +343,51 @@ export class PostgreSQLStorage implements IStorage {
     const result = await db.update(schema.vulnerabilities)
       .set(updates)
       .where(eq(schema.vulnerabilities.id, id))
+      .returning();
+    return result[0];
+  }
+
+  // Patch campaign management
+  async listPatchCampaigns(siteId?: string, status?: string): Promise<any[]> {
+    let baseQuery = db.select({
+      id: schema.patch_campaigns.id,
+      site_id: schema.patch_campaigns.site_id,
+      site_name: schema.sites.name,
+      name: schema.patch_campaigns.name,
+      description: schema.patch_campaigns.description,
+      window_start: schema.patch_campaigns.window_start,
+      window_end: schema.patch_campaigns.window_end,
+      status: schema.patch_campaigns.status,
+      created_by: schema.patch_campaigns.created_by,
+      created_at: schema.patch_campaigns.created_at,
+      assets_count: sql<number>`0`
+    })
+    .from(schema.patch_campaigns)
+    .leftJoin(schema.sites, eq(schema.patch_campaigns.site_id, schema.sites.id));
+
+    if (siteId && status) {
+      baseQuery = baseQuery.where(and(
+        eq(schema.patch_campaigns.site_id, siteId),
+        eq(schema.patch_campaigns.status, status)
+      ));
+    } else if (siteId) {
+      baseQuery = baseQuery.where(eq(schema.patch_campaigns.site_id, siteId));
+    } else if (status) {
+      baseQuery = baseQuery.where(eq(schema.patch_campaigns.status, status));
+    }
+
+    return baseQuery.orderBy(desc(schema.patch_campaigns.created_at));
+  }
+
+  async createPatchCampaign(campaign: schema.InsertPatchCampaign): Promise<schema.PatchCampaign> {
+    const result = await db.insert(schema.patch_campaigns).values(campaign).returning();
+    return result[0];
+  }
+
+  async updatePatchCampaign(id: string, updates: Partial<schema.InsertPatchCampaign>): Promise<schema.PatchCampaign> {
+    const result = await db.update(schema.patch_campaigns)
+      .set(updates)
+      .where(eq(schema.patch_campaigns.id, id))
       .returning();
     return result[0];
   }
