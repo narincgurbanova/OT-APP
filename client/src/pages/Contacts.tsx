@@ -54,12 +54,26 @@ export default function Contacts() {
 
   // Fetch contacts with filters
   const { data: contactsData, isLoading } = useQuery<ContactsResponse>({
-    queryKey: ["/api/contacts", { 
-      site_id: selectedSite !== "all" ? selectedSite : undefined,
-      org_type: selectedOrgType !== "all" ? selectedOrgType : undefined,
-      position: selectedPosition !== "all" ? selectedPosition : undefined,
-      search: searchTerm || undefined
-    }],
+    queryKey: ["/api/contacts", selectedSite, selectedOrgType, selectedPosition, searchTerm],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (selectedSite !== "all") params.append("site_id", selectedSite);
+      if (selectedOrgType !== "all") params.append("org_type", selectedOrgType);
+      if (selectedPosition !== "all") params.append("position", selectedPosition);
+      if (searchTerm) params.append("search", searchTerm);
+      
+      const response = await fetch(`/api/contacts?${params.toString()}`, {
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token')}`
+        }
+      });
+      
+      if (!response.ok) {
+        throw new Error('Failed to fetch contacts');
+      }
+      
+      return response.json();
+    },
   });
 
   const getRoleTagBadge = (roleTag?: string) => {
