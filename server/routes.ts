@@ -348,29 +348,67 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const lines = csvContent.trim().split('\n');
       const headers = lines[0].split(',');
       
-      let created = 0;
+      let inserted = 0, updated = 0, skipped = 0;
+      const errors: string[] = [];
+      
       for (let i = 1; i < lines.length; i++) {
-        const values = lines[i].split(',');
-        const control = {
-          framework_id: values[0] || '',
-          code: values[1] || '',
-          title: values[2] || '',
-          description: values[3] || '',
-          owner: values[4] || '',
-          applicability: values[5] || 'applicable',
-          review_cadence_days: parseInt(values[6]) || 90,
-          status: values[7] || 'planned'
-        };
-
         try {
-          await storage.createControl(control);
-          created++;
+          const values = lines[i].split(',').map(v => v.trim());
+          if (values.length < 6) {
+            errors.push(`Row ${i + 1}: Insufficient columns`);
+            skipped++;
+            continue;
+          }
+          
+          const [framework_slug, control_code, title, description, domain, requirement, review_frequency_days, evidence_tags] = values;
+          
+          // Get framework by slug
+          const frameworks = await db.select().from(schema.frameworks).where(eq(schema.frameworks.slug, framework_slug));
+          if (frameworks.length === 0) {
+            errors.push(`Row ${i + 1}: Framework '${framework_slug}' not found`);
+            skipped++;
+            continue;
+          }
+          
+          // Check if control exists (UPSERT logic)
+          const existingControls = await db.select().from(schema.controls)
+            .where(and(
+              eq(schema.controls.framework_id, frameworks[0].id),
+              eq(schema.controls.code, control_code)
+            ));
+          
+          const controlData = {
+            framework_id: frameworks[0].id,
+            code: control_code,
+            title: title || '',
+            description: description || '',
+            owner: domain || '',
+            applicability: 'applicable',
+            review_cadence_days: parseInt(review_frequency_days) || 90,
+            status: 'planned'
+          };
+          
+          if (existingControls.length > 0) {
+            // Update existing control
+            await db.update(schema.controls)
+              .set(controlData)
+              .where(eq(schema.controls.id, existingControls[0].id));
+            updated++;
+          } else {
+            // Insert new control
+            await db.insert(schema.controls).values(controlData);
+            inserted++;
+          }
         } catch (e) {
-          console.warn(`Control ${control.code} may already exist`);
+          errors.push(`Row ${i + 1}: ${e instanceof Error ? e.message : 'Unknown error'}`);
+          skipped++;
         }
       }
 
-      res.json({ message: `Imported ${created} controls`, created });
+      // Clean up uploaded file
+      await fs.unlink(req.file.path).catch(() => {});
+
+      res.json({ inserted, updated, skipped, errors });
     } catch (error) {
       console.error('Import error:', error);
       res.status(500).json({ error: "Failed to import controls" });
@@ -386,49 +424,185 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const csvContent = await fs.readFile(req.file.path, 'utf-8');
       const lines = csvContent.trim().split('\n');
       
-      // Get framework slug mappings
-      const frameworkSlugs: Record<string, string> = {
-        'IEC 62443': 'iec-62443',
-        'NIST CSF': 'nist-csf', 
-        'ISO 27019': 'iso-27019',
-        'Dubai DESC ISR': 'desc-isr'
-      };
-
-      let created = 0;
+      let inserted = 0, updated = 0, skipped = 0;
+      const errors: string[] = [];
+      
       for (let i = 1; i < lines.length; i++) {
-        const values = lines[i].split(',');
-        const controlId = values[0];
-        const frameworkName = values[1];
-        const reference = values[2];
-        
-        const frameworkSlug = frameworkSlugs[frameworkName];
-        if (!frameworkSlug) continue;
-
-        // Get framework ID by slug
-        const db = (storage as any).db;
-        const frameworks = await db.select().from(schema.frameworks).where(eq(schema.frameworks.slug, frameworkSlug));
-        if (frameworks.length === 0) continue;
-
-        // Get control ID
-        const controls = await db.select().from(schema.controls).where(eq(schema.controls.code, controlId));
-        if (controls.length === 0) continue;
-
         try {
-          await storage.createControlFrameworkMap({
-            control_id: controls[0].id,
-            framework_id: frameworks[0].id,
-            reference
-          });
-          created++;
+          const values = lines[i].split(',').map(v => v.trim());
+          if (values.length < 4) {
+            errors.push(`Row ${i + 1}: Insufficient columns`);
+            skipped++;
+            continue;
+          }
+          
+          const [framework_slug, control_code, maps_to_framework_slug, maps_to_control_code, relationship] = values;
+          
+          // Get source framework and control
+          const sourceFrameworks = await db.select().from(schema.frameworks).where(eq(schema.frameworks.slug, framework_slug));
+          if (sourceFrameworks.length === 0) {
+            errors.push(`Row ${i + 1}: Source framework '${framework_slug}' not found`);
+            skipped++;
+            continue;
+          }
+          
+          const sourceControls = await db.select().from(schema.controls)
+            .where(and(
+              eq(schema.controls.framework_id, sourceFrameworks[0].id),
+              eq(schema.controls.code, control_code)
+            ));
+          if (sourceControls.length === 0) {
+            errors.push(`Row ${i + 1}: Source control '${control_code}' not found in '${framework_slug}'`);
+            skipped++;
+            continue;
+          }
+          
+          // Get target framework 
+          const targetFrameworks = await db.select().from(schema.frameworks).where(eq(schema.frameworks.slug, maps_to_framework_slug));
+          if (targetFrameworks.length === 0) {
+            errors.push(`Row ${i + 1}: Target framework '${maps_to_framework_slug}' not found`);
+            skipped++;
+            continue;
+          }
+          
+          // Check if mapping exists (UPSERT logic)
+          const existingMappings = await db.select().from(schema.control_framework_map)
+            .where(and(
+              eq(schema.control_framework_map.control_id, sourceControls[0].id),
+              eq(schema.control_framework_map.framework_id, targetFrameworks[0].id)
+            ));
+          
+          const mappingData = {
+            control_id: sourceControls[0].id,
+            framework_id: targetFrameworks[0].id,
+            reference: `${maps_to_control_code} (${relationship || 'mapped'})`
+          };
+          
+          if (existingMappings.length > 0) {
+            // Update existing mapping
+            await db.update(schema.control_framework_map)
+              .set(mappingData)
+              .where(eq(schema.control_framework_map.id, existingMappings[0].id));
+            updated++;
+          } else {
+            // Insert new mapping
+            await db.insert(schema.control_framework_map).values(mappingData);
+            inserted++;
+          }
         } catch (e) {
-          console.warn(`Mapping for ${controlId} -> ${frameworkSlug} may already exist`);
+          errors.push(`Row ${i + 1}: ${e instanceof Error ? e.message : 'Unknown error'}`);
+          skipped++;
         }
       }
 
-      res.json({ message: `Imported ${created} control mappings`, created });
+      // Clean up uploaded file
+      await fs.unlink(req.file.path).catch(() => {});
+
+      res.json({ inserted, updated, skipped, errors });
     } catch (error) {
       console.error('Import error:', error);
       res.status(500).json({ error: "Failed to import control mappings" });
+    }
+  });
+
+  // Demo controls seed endpoint
+  app.post("/api/controls/seed", authenticateToken, requireRole(['admin']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
+    try {
+      // Get all frameworks
+      const frameworks = await db.select().from(schema.frameworks);
+      const frameworkMap = new Map(frameworks.map(f => [f.slug, f.id]));
+      
+      const demoControls = [
+        // IEC 62443 Controls
+        { framework_slug: 'iec-62443', code: 'SR-1.1', title: 'Human User Identification and Authentication', description: 'The control system shall provide the capability to identify and authenticate all human users', owner: 'Security Team', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'iec-62443', code: 'SR-1.2', title: 'Software Process and Device Identification and Authentication', description: 'The control system shall provide the capability to identify and authenticate all software processes and devices', owner: 'Engineering Team', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'iec-62443', code: 'SR-2.1', title: 'Authorization Enforcement', description: 'The control system shall enforce approved authorizations for logical access', owner: 'Security Team', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'iec-62443', code: 'SR-3.1', title: 'Communication Integrity', description: 'The control system shall protect the integrity of transmitted information', owner: 'Network Team', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'iec-62443', code: 'SR-3.3', title: 'Segmentation', description: 'The control system shall provide the capability to logically segment control system networks', owner: 'Network Team', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'iec-62443', code: 'SR-7.1', title: 'Denial of Service Protection', description: 'The control system shall provide the capability to limit the effects of DoS events', owner: 'Network Team', review_cadence_days: 90, status: 'planned' },
+        
+        // NIST CSF 2.0 Controls
+        { framework_slug: 'nist-csf-2.0', code: 'ID.AM-01', title: 'Physical devices and systems are inventoried', description: 'Maintain an accurate, detailed, and up-to-date inventory of all technology assets', owner: 'Asset Management', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'nist-csf-2.0', code: 'ID.AM-02', title: 'Software platforms and applications are inventoried', description: 'Maintain an accurate inventory of software platforms and applications', owner: 'Asset Management', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'nist-csf-2.0', code: 'PR.AC-01', title: 'Identities and credentials are issued, managed, verified, revoked', description: 'Manage user identities and credentials for the enterprise', owner: 'Identity Team', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'nist-csf-2.0', code: 'PR.DS-01', title: 'Data-at-rest is protected', description: 'Protect data at rest using appropriate mechanisms', owner: 'Data Protection', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'nist-csf-2.0', code: 'DE.CM-01', title: 'Networks and network services are monitored', description: 'Monitor network traffic to detect potential cybersecurity events', owner: 'SOC Team', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'nist-csf-2.0', code: 'RS.RP-01', title: 'Response plan is executed', description: 'Execute response processes and procedures', owner: 'Incident Response', review_cadence_days: 180, status: 'planned' },
+        
+        // ISO 27019 Controls  
+        { framework_slug: 'iso-27019', code: 'A.5.1.1', title: 'Information security policies', description: 'A set of policies for information security shall be defined', owner: 'Policy Team', review_cadence_days: 365, status: 'planned' },
+        { framework_slug: 'iso-27019', code: 'A.8.1.1', title: 'Inventory of assets', description: 'Assets associated with information and information processing facilities shall be identified', owner: 'Asset Management', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'iso-27019', code: 'A.9.1.1', title: 'Access control policy', description: 'An access control policy shall be established and reviewed', owner: 'Access Control', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'iso-27019', code: 'A.12.6.1', title: 'Management of technical vulnerabilities', description: 'Information about technical vulnerabilities shall be obtained in a timely fashion', owner: 'Vulnerability Management', review_cadence_days: 90, status: 'planned' },
+        
+        // IMO/ISM Cyber Controls
+        { framework_slug: 'imo-ism-cyber', code: 'CRM-1', title: 'Cyber Risk Management Policy', description: 'Integrate cyber risk management into existing ISM processes', owner: 'Marine Operations', review_cadence_days: 365, status: 'planned' },
+        { framework_slug: 'imo-ism-cyber', code: 'CRM-2', title: 'Crew Training and Awareness', description: 'Provide cyber security awareness training to all crew members', owner: 'Training Department', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'imo-ism-cyber', code: 'CRM-3', title: 'Cyber Security Drills', description: 'Conduct regular cyber security drills and exercises', owner: 'Emergency Response', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'imo-ism-cyber', code: 'CRM-4', title: 'Vendor and Remote Access', description: 'Establish procedures for secure vendor access and remote maintenance', owner: 'IT Operations', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'imo-ism-cyber', code: 'CRM-5', title: 'Backup and Recovery', description: 'Implement backup and recovery procedures for critical systems', owner: 'IT Operations', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'imo-ism-cyber', code: 'CRM-6', title: 'Change Management', description: 'Establish management of change procedures for onboard systems', owner: 'Engineering Team', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'imo-ism-cyber', code: 'CRM-7', title: 'Network Segregation', description: 'Maintain separation between OT and IT systems and removable media controls', owner: 'Network Team', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'imo-ism-cyber', code: 'CRM-8', title: 'Incident Response', description: 'Establish cyber incident response and lessons learned procedures', owner: 'Incident Response', review_cadence_days: 180, status: 'planned' }
+      ];
+      
+      let inserted = 0, updated = 0, skipped = 0;
+      const errors: string[] = [];
+      
+      for (const controlData of demoControls) {
+        try {
+          const framework_id = frameworkMap.get(controlData.framework_slug);
+          if (!framework_id) {
+            errors.push(`Framework '${controlData.framework_slug}' not found`);
+            skipped++;
+            continue;
+          }
+          
+          // Check if control exists (UPSERT logic)
+          const existingControls = await db.select().from(schema.controls)
+            .where(and(
+              eq(schema.controls.framework_id, framework_id),
+              eq(schema.controls.code, controlData.code)
+            ));
+          
+          const control = {
+            framework_id,
+            code: controlData.code,
+            title: controlData.title,
+            description: controlData.description,
+            owner: controlData.owner,
+            applicability: 'applicable',
+            review_cadence_days: controlData.review_cadence_days,
+            status: controlData.status
+          };
+          
+          if (existingControls.length > 0) {
+            // Update existing control
+            await db.update(schema.controls)
+              .set(control)
+              .where(eq(schema.controls.id, existingControls[0].id));
+            updated++;
+          } else {
+            // Insert new control
+            await db.insert(schema.controls).values(control);
+            inserted++;
+          }
+        } catch (e) {
+          errors.push(`Control ${controlData.code}: ${e instanceof Error ? e.message : 'Unknown error'}`);
+          skipped++;
+        }
+      }
+      
+      res.json({ 
+        message: `Seeded demo controls: ${inserted} inserted, ${updated} updated, ${skipped} skipped`,
+        inserted, 
+        updated, 
+        skipped, 
+        errors 
+      });
+    } catch (error) {
+      console.error('Demo seed error:', error);
+      res.status(500).json({ error: "Failed to seed demo controls" });
     }
   });
 

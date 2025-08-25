@@ -1,0 +1,85 @@
+Title: Enable “Import Controls” + “Import Mappings” for Frameworks
+
+Backend
+
+Implement/verify:
+
+POST /api/controls/import (CSV, field file) → UPSERT by (framework_slug, control_code)
+
+POST /api/control-mappings/import (CSV, field file) → UPSERT by (framework_slug, control_code, maps_to_framework_slug, maps_to_control_code)
+
+Return JSON summary: {inserted, updated, skipped, errors: [...]}
+
+Frontend
+
+Enable Import Controls button:
+
+Step 1: import controls CSV
+
+Step 2: import mappings CSV
+
+Show row counts + any errors; on success, refresh framework cards (invalidate caches)
+
+CSV schemas
+
+Controls:
+
+framework_slug,control_code,title,description,domain,requirement,review_frequency_days,evidence_tags
+
+
+Mappings:
+
+framework_slug,control_code,maps_to_framework_slug,maps_to_control_code,relationship
+
+
+Acceptance
+
+After uploading CSVs, each card shows non-zero “# of controls”.
+
+Selecting a framework displays its controls; counts and % on the card update immediately.
+
+B) (Optional) Add a one-click seed for demo controls
+
+While import is being wired, add:
+
+POST /api/controls/seed → insert a small demo set for:
+
+iec-62443 (e.g., SR-1.1 Account Mgmt, SR-5.1 Segmentation, 2-3 Patching)
+
+nist-csf-2.0 (ID.AM-01 Asset Inventory, PR.AC-01 Access Control, etc.)
+
+iso-27019 (policy baseline)
+
+imo-ism-cyber (Policy, Training, Drills, Vendor Access, Backup/Restore, MoC)
+
+Acceptance
+
+Running the seed shows visible controls without CSV import.
+
+Cards display progress bars; selecting a card shows the seeded rows.
+
+C) Your files to use right now
+
+You can import these as soon as Replit enables the endpoints:
+
+Controls CSV (starter): controls_template.csv
+
+Mappings CSV (starter): control_mappings_template.csv
+
+D) After controls are in
+
+Open IEC 62443, mark a few controls Implemented, set Review frequency and Next review; attach a PDF (Evidence Vault should hash-chain it).
+
+Network Segmentation → set SL-T per zone (L2/L3/DMZ) so Zones meeting SL-T % moves.
+
+Suppliers → assign ISA/IEC 62443-2-4 profiles; attach NDA/SLA; link remote-access sessions.
+
+Reports → generate Compliance (IEC 62443 + IMO/ISM) and Operations; schedule them.
+
+E) If the button says “Import not implemented”
+
+Hard refresh (Ctrl/Cmd+Shift+R).
+
+If still disabled, send the section A request above to Replit—once enabled, re-import with the CSVs linked here.
+
+Want me to prepare a slightly larger 62443 control pack tailored to your zones (L2/L3/DMZ) so your progress bars jump meaningfully on import?

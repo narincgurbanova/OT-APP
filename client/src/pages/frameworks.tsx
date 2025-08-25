@@ -115,6 +115,92 @@ export default function Frameworks() {
     },
   });
 
+  // Import controls mutation
+  const importControlsMutation = useMutation({
+    mutationFn: async (file: File) => {
+      const formData = new FormData();
+      formData.append('file', file);
+      const response = await authService.fetchWithAuth("/api/controls/import", {
+        method: "POST",
+        body: formData,
+      });
+      if (!response.ok) throw new Error("Failed to import controls");
+      return response.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/frameworks"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/controls"] });
+      toast({
+        title: "Controls imported",
+        description: `${data.inserted} inserted, ${data.updated} updated, ${data.skipped} skipped`,
+      });
+      setShowImportDialog(false);
+    },
+    onError: (error) => {
+      toast({
+        title: "Import failed",
+        description: error instanceof Error ? error.message : "Failed to import controls",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Import mappings mutation
+  const importMappingsMutation = useMutation({
+    mutationFn: async (file: File) => {
+      const formData = new FormData();
+      formData.append('file', file);
+      const response = await authService.fetchWithAuth("/api/control-mappings/import", {
+        method: "POST",
+        body: formData,
+      });
+      if (!response.ok) throw new Error("Failed to import mappings");
+      return response.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/frameworks"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/control-mappings"] });
+      toast({
+        title: "Mappings imported",
+        description: `${data.inserted} inserted, ${data.updated} updated, ${data.skipped} skipped`,
+      });
+    },
+    onError: (error) => {
+      toast({
+        title: "Import failed",
+        description: error instanceof Error ? error.message : "Failed to import mappings",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Seed demo controls mutation
+  const seedControlsMutation = useMutation({
+    mutationFn: async () => {
+      const response = await authService.fetchWithAuth("/api/controls/seed", {
+        method: "POST",
+      });
+      if (!response.ok) throw new Error("Failed to seed demo controls");
+      return response.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/frameworks"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/controls"] });
+      toast({
+        title: "Demo controls seeded",
+        description: `${data.inserted} inserted, ${data.updated} updated across all frameworks`,
+      });
+      setShowImportDialog(false);
+    },
+    onError: (error) => {
+      toast({
+        title: "Seed failed",
+        description: error instanceof Error ? error.message : "Failed to seed demo controls",
+        variant: "destructive",
+      });
+    },
+  });
+
   const getStatusBadge = (status: string) => {
     const variants = {
       implemented: { variant: "default" as const, label: "Implemented", icon: CheckCircle },
@@ -181,6 +267,15 @@ export default function Frameworks() {
             >
               <Database className="w-4 h-4 mr-2" />
               {seedFrameworksMutation.isPending ? "Seeding..." : "Seed Frameworks"}
+            </Button>
+            <Button
+              onClick={() => seedControlsMutation.mutate()}
+              disabled={seedControlsMutation.isPending}
+              variant="outline"
+              data-testid="button-seed-controls"
+            >
+              <Plus className="w-4 h-4 mr-2" />
+              {seedControlsMutation.isPending ? "Loading..." : "Load Demo Controls"}
             </Button>
             <Button
               onClick={() => setShowImportDialog(true)}
@@ -426,7 +521,7 @@ export default function Frameworks() {
           </DialogHeader>
           <div className="space-y-4">
             <div className="text-sm text-gray-600">
-              Import the audit-ready OT controls and framework mappings using the provided CSV files.
+              Import audit-ready OT controls and framework mappings using CSV files. Files must match the expected schema format.
             </div>
             
             <div className="space-y-3">
@@ -440,7 +535,7 @@ export default function Frameworks() {
                   className="mt-1"
                 />
                 <p className="text-xs text-gray-500 mt-1">
-                  Upload controls.csv with 28 audit-ready OT controls
+                  framework_slug,control_code,title,description,domain,requirement,review_frequency_days,evidence_tags
                 </p>
               </div>
               
@@ -454,32 +549,50 @@ export default function Frameworks() {
                   className="mt-1"
                 />
                 <p className="text-xs text-gray-500 mt-1">
-                  Upload control_mappings.csv linking controls to frameworks
+                  framework_slug,control_code,maps_to_framework_slug,maps_to_control_code,relationship
                 </p>
               </div>
             </div>
 
             <div className="bg-blue-50 p-3 rounded-lg text-sm">
-              <div className="font-medium text-blue-900 mb-1">Expected Format:</div>
-              <div className="text-blue-700 space-y-1">
-                <div>• controls.csv: control_id, title, description, owner_role, review_cadence_days, evidence_required</div>
-                <div>• control_mappings.csv: control_id, framework, reference</div>
+              <div className="font-medium text-blue-900 mb-1">Supported Frameworks:</div>
+              <div className="text-blue-700 space-y-1 text-xs">
+                <div>• iec-62443: IEC 62443 Industrial Security</div>
+                <div>• nist-csf-2.0: NIST Cybersecurity Framework</div>
+                <div>• iso-27019: ISO/IEC 27019 Energy Sector</div>
+                <div>• imo-ism-cyber: IMO/ISM Cyber Risk Management</div>
               </div>
             </div>
             
             <div className="flex space-x-2">
               <Button 
                 className="flex-1"
-                onClick={() => {
-                  // This would be implemented to handle the CSV import
-                  toast({
-                    title: "Import functionality",
-                    description: "CSV import endpoints will be implemented in the next phase",
-                  });
-                  setShowImportDialog(false);
+                disabled={importControlsMutation.isPending || importMappingsMutation.isPending}
+                onClick={async () => {
+                  try {
+                    // Import controls first
+                    if (controlsFileRef.current?.files?.[0]) {
+                      await importControlsMutation.mutateAsync(controlsFileRef.current.files[0]);
+                    }
+                    
+                    // Then import mappings
+                    if (mappingsFileRef.current?.files?.[0]) {
+                      await importMappingsMutation.mutateAsync(mappingsFileRef.current.files[0]);
+                    }
+                    
+                    if (!controlsFileRef.current?.files?.[0] && !mappingsFileRef.current?.files?.[0]) {
+                      toast({
+                        title: "No files selected",
+                        description: "Please select at least one CSV file to import",
+                        variant: "destructive",
+                      });
+                    }
+                  } catch (error) {
+                    // Error handled by mutation onError
+                  }
                 }}
               >
-                Import Files
+                {importControlsMutation.isPending || importMappingsMutation.isPending ? "Importing..." : "Import Files"}
               </Button>
               <Button variant="outline" onClick={() => setShowImportDialog(false)}>
                 Cancel
