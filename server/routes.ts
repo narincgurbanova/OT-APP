@@ -2652,7 +2652,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       if (org_type && org_type !== 'all') {
-        filteredContacts = filteredContacts.filter(c => c.organization?.org_type === org_type);
+        // Validate against known values
+        const validOrgTypes = ['vendor', 'client', 'site', 'other'];
+        if (validOrgTypes.includes(org_type.toString())) {
+          filteredContacts = filteredContacts.filter(c => c.organization?.org_type === org_type);
+        }
       }
       
       if (position && position !== 'all') {
@@ -2671,6 +2675,114 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error('Failed to fetch contacts:', error);
       res.status(500).json({ error: "Failed to fetch contacts" });
+    }
+  });
+
+  // Contacts summary endpoint with same filtering
+  app.get("/api/contacts/summary", authenticateToken, requireRole(['viewer', 'analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { site_id, org_type, position, search } = req.query;
+      
+      // Fetch all contacts with their organizations and assignments (same as main endpoint)
+      const contactsWithOrgs = await db
+        .select({
+          id: schema.contacts.id,
+          first_name: schema.contacts.first_name,
+          last_name: schema.contacts.last_name,
+          email: schema.contacts.email,
+          phone: schema.contacts.phone,
+          title: schema.contacts.title,
+          role_tag: schema.contacts.role_tag,
+          org_id: schema.contacts.org_id,
+          org_name: schema.organizations.org_name,
+          org_type: schema.organizations.org_type
+        })
+        .from(schema.contacts)
+        .leftJoin(schema.organizations, eq(schema.contacts.org_id, schema.organizations.id));
+
+      const assignments = await db
+        .select({
+          contact_id: schema.contact_assignments.contact_id,
+          site_id: schema.contact_assignments.site_id,
+          site_name: schema.sites.name,
+          position: schema.contact_assignments.position,
+          is_primary: schema.contact_assignments.is_primary,
+          on_call: schema.contact_assignments.on_call
+        })
+        .from(schema.contact_assignments)
+        .leftJoin(schema.sites, eq(schema.contact_assignments.site_id, schema.sites.id));
+
+      const assignmentsByContact = assignments.reduce((acc: any, assignment) => {
+        if (!acc[assignment.contact_id]) {
+          acc[assignment.contact_id] = [];
+        }
+        acc[assignment.contact_id].push(assignment);
+        return acc;
+      }, {});
+
+      let filteredContacts = contactsWithOrgs.map(contact => ({
+        ...contact,
+        organization: contact.org_name ? {
+          org_name: contact.org_name,
+          org_type: contact.org_type
+        } : null,
+        assignments: assignmentsByContact[contact.id] || []
+      }));
+
+      // Apply same filters as main endpoint
+      if (search) {
+        const searchLower = search.toString().toLowerCase();
+        filteredContacts = filteredContacts.filter(c => 
+          c.first_name.toLowerCase().includes(searchLower) ||
+          c.last_name.toLowerCase().includes(searchLower) ||
+          c.email.toLowerCase().includes(searchLower) ||
+          (c.organization?.org_name || '').toLowerCase().includes(searchLower)
+        );
+      }
+      
+      if (org_type && org_type !== 'all') {
+        // Validate against known values
+        const validOrgTypes = ['vendor', 'client', 'site', 'other'];
+        if (validOrgTypes.includes(org_type.toString())) {
+          filteredContacts = filteredContacts.filter(c => c.organization?.org_type === org_type);
+        }
+      }
+      
+      if (position && position !== 'all') {
+        filteredContacts = filteredContacts.filter(c => 
+          c.assignments.some((a: any) => a.position.toLowerCase().includes(position.toString().toLowerCase()))
+        );
+      }
+      
+      if (site_id && site_id !== 'all') {
+        filteredContacts = filteredContacts.filter(c => 
+          c.assignments.some((a: any) => a.site_id === site_id)
+        );
+      }
+
+      // Calculate summary statistics
+      const totalContacts = filteredContacts.length;
+      const vendorContacts = filteredContacts.filter(c => c.organization?.org_type === 'vendor').length;
+      const onCallContacts = filteredContacts.filter(c => 
+        c.assignments.some((a: any) => a.on_call === 'rotation' || a.on_call === 'as-needed')
+      ).length;
+      const primaryContacts = filteredContacts.filter(c => 
+        c.assignments.some((a: any) => a.is_primary === true)
+      ).length;
+
+      // Calculate coverage percentages
+      const onCallCoverage = totalContacts > 0 ? Math.round((onCallContacts / totalContacts) * 100) : 0;
+      const coverageGaps = Math.max(0, totalContacts - primaryContacts);
+
+      res.json({
+        totalContacts,
+        vendorContacts,
+        onCallCoverage,
+        coverageGaps
+      });
+    } catch (error) {
+      console.error('Failed to fetch contacts summary:', error);
+      res.status(500).json({ error: "Failed to fetch contacts summary" });
     }
   });
 

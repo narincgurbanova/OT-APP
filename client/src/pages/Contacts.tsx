@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Plus, Download, Upload, Search, Filter, User, Users, Phone, Mail } from "lucide-react";
+import { useState, useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Plus, Download, Upload, Search, Filter, User, Users, Phone, Mail, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -39,13 +39,41 @@ interface ContactsResponse {
 }
 
 export default function Contacts() {
-  const [searchTerm, setSearchTerm] = useState("");
-  const [selectedSite, setSelectedSite] = useState("all");
-  const [selectedOrgType, setSelectedOrgType] = useState("all");
-  const [selectedPosition, setSelectedPosition] = useState("all");
+  // Initialize filters from localStorage with proper defaults
+  const [searchTerm, setSearchTerm] = useState(() => 
+    localStorage.getItem('contacts-search') || ""
+  );
+  const [selectedSite, setSelectedSite] = useState(() => 
+    localStorage.getItem('contacts-site') || "all"
+  );
+  const [selectedOrgType, setSelectedOrgType] = useState(() => 
+    localStorage.getItem('contacts-org-type') || "all"
+  );
+  const [selectedPosition, setSelectedPosition] = useState(() => 
+    localStorage.getItem('contacts-position') || "all"
+  );
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [importType, setImportType] = useState<'organizations' | 'contacts' | 'contact-assignments'>('contacts');
   const [addContactModalOpen, setAddContactModalOpen] = useState(false);
+
+  const queryClient = useQueryClient();
+
+  // Persist filter changes to localStorage
+  useEffect(() => {
+    localStorage.setItem('contacts-search', searchTerm);
+  }, [searchTerm]);
+  
+  useEffect(() => {
+    localStorage.setItem('contacts-site', selectedSite);
+  }, [selectedSite]);
+  
+  useEffect(() => {
+    localStorage.setItem('contacts-org-type', selectedOrgType);
+  }, [selectedOrgType]);
+  
+  useEffect(() => {
+    localStorage.setItem('contacts-position', selectedPosition);
+  }, [selectedPosition]);
 
   // Fetch sites for filtering
   const { data: sites } = useQuery({
@@ -69,6 +97,33 @@ export default function Contacts() {
     queryKey: ["/api/contacts", selectedSite, selectedOrgType, selectedPosition, searchTerm],
     queryFn: () => fetch(contactsUrl).then(res => res.json()),
   });
+
+  // Fetch contacts summary with same filters
+  const { data: contactsSummary } = useQuery({
+    queryKey: ["/api/contacts/summary", selectedSite, selectedOrgType, selectedPosition, searchTerm],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (selectedSite !== "all") params.append("site_id", selectedSite);
+      if (selectedOrgType !== "all") params.append("org_type", selectedOrgType);
+      if (selectedPosition !== "all") params.append("position", selectedPosition);
+      if (searchTerm) params.append("search", searchTerm);
+      
+      const queryString = params.toString();
+      const url = queryString ? `/api/contacts/summary?${queryString}` : "/api/contacts/summary";
+      return fetch(url).then(res => res.json());
+    }
+  });
+
+  const clearFilters = () => {
+    setSearchTerm("");
+    setSelectedSite("all");
+    setSelectedOrgType("all");
+    setSelectedPosition("all");
+    localStorage.removeItem('contacts-search');
+    localStorage.removeItem('contacts-site');
+    localStorage.removeItem('contacts-org-type');
+    localStorage.removeItem('contacts-position');
+  };
 
   const getRoleTagBadge = (roleTag?: string) => {
     const variants = {
@@ -233,6 +288,12 @@ export default function Contacts() {
               </Select>
             </div>
           </div>
+          <div className="flex justify-end mt-4">
+            <Button variant="outline" onClick={clearFilters} data-testid="button-clear-filters">
+              <X className="w-4 h-4 mr-2" />
+              Clear Filters
+            </Button>
+          </div>
         </CardContent>
       </Card>
 
@@ -244,7 +305,10 @@ export default function Contacts() {
             <Users className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{contactsData?.total || 0}</div>
+            <div className="text-2xl font-bold" data-testid="kpi-total-contacts">
+              {contactsSummary?.totalContacts || 0}
+            </div>
+            <p className="text-xs text-muted-foreground">All registered contacts</p>
           </CardContent>
         </Card>
         
@@ -254,9 +318,10 @@ export default function Contacts() {
             <User className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-blue-600">
-              {contactsData?.contacts.filter(c => c.organization?.org_type === 'vendor').length || 0}
+            <div className="text-2xl font-bold text-blue-600" data-testid="kpi-vendor-contacts">
+              {contactsSummary?.vendorContacts || 0}
             </div>
+            <p className="text-xs text-muted-foreground">External service providers</p>
           </CardContent>
         </Card>
         
@@ -266,7 +331,9 @@ export default function Contacts() {
             <Phone className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-green-600">92%</div>
+            <div className="text-2xl font-bold text-green-600" data-testid="kpi-oncall-coverage">
+              {contactsSummary?.onCallCoverage || 0}%
+            </div>
             <p className="text-xs text-muted-foreground">Critical positions covered</p>
           </CardContent>
         </Card>
@@ -277,7 +344,9 @@ export default function Contacts() {
             <Users className="h-4 w-4 text-yellow-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-yellow-600">2</div>
+            <div className="text-2xl font-bold text-yellow-600" data-testid="kpi-coverage-gaps">
+              {contactsSummary?.coverageGaps || 0}
+            </div>
             <p className="text-xs text-muted-foreground">Positions need primary</p>
           </CardContent>
         </Card>

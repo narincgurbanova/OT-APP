@@ -58,8 +58,9 @@ export default function AddContactModal({ isOpen, onClose }: AddContactModalProp
         description: `${newContact.first_name} ${newContact.last_name} has been added successfully.`,
       });
       
-      // Refresh contacts data
+      // Refresh contacts data and KPIs
       queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/contacts/summary"] });
       queryClient.invalidateQueries({ queryKey: ["/api/organizations"] });
       
       // Reset form and close modal
