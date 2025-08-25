@@ -1,11 +1,11 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { authService } from "@/lib/auth";
-import KPICards from "@/components/kpi-cards";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Link } from "wouter";
 import { 
   AlertTriangle, 
@@ -15,460 +15,521 @@ import {
   ExternalLink,
   Network,
   Cog,
-  Microchip
+  Microchip,
+  Shield,
+  Database,
+  Activity,
+  CheckCircle,
+  XCircle,
+  Clock,
+  TrendingUp,
+  RefreshCw
 } from "lucide-react";
 
+interface OverviewData {
+  compliance: {
+    implemented_pct: number;
+    evidence_pct: number;
+    reviews_on_time_pct: number;
+    by_framework: Array<{ name: string; pct: number }>;
+  };
+  integrity: {
+    backup: { last: string; success30: number };
+    restore_drill: { status: string; days_since: number };
+    audit_seals: { chain: string };
+  };
+  detection: {
+    darktrace: { crit_high_7: number; crit_high_30: number };
+    policy_violations: { last7: number; last30: number };
+    mttd_hours: number;
+    mttr_hours: number;
+  };
+  hygiene: {
+    vulns: { critical: number; high: number };
+    certs: { exp30: number; exp90: number };
+    patch: { quarter_pct: number };
+  };
+  ops: {
+    sensors_ok_pct: number;
+    ingest_queue_s: number;
+    pms: { on_time_pct: number; overdue: number };
+  };
+  exposure: {
+    external_connections_valid_pct: number;
+    licenses_exp90: number;
+    exceptions: { open: number; expired: number };
+  };
+  segmentation: {
+    zones_meeting_slt_pct: number;
+  };
+  meta: {
+    refreshed_at: string;
+  };
+}
+
 export default function Dashboard() {
-  // Recent Events
-  const { data: events, isLoading: eventsLoading } = useQuery({
-    queryKey: ["/api/events"],
-    queryFn: async () => {
-      const response = await authService.fetchWithAuth("/api/events?limit=10");
-      if (!response.ok) throw new Error("Failed to fetch events");
-      return response.json();
-    },
-  });
+  const [selectedSite, setSelectedSite] = useState<string>("all");
 
-  // Frameworks for compliance
-  const { data: frameworks } = useQuery({
-    queryKey: ["/api/frameworks"],
-    queryFn: async () => {
-      const response = await authService.fetchWithAuth("/api/frameworks");
-      if (!response.ok) throw new Error("Failed to fetch frameworks");
-      return response.json();
-    },
-  });
-
-  // Sites
+  // Fetch sites for dropdown
   const { data: sites } = useQuery({
     queryKey: ["/api/sites"],
-    queryFn: async () => {
-      const response = await authService.fetchWithAuth("/api/sites");
-      if (!response.ok) throw new Error("Failed to fetch sites");
-      return response.json();
-    },
   });
 
-  // Zones and risks for each site
-  const { data: zones } = useQuery({
-    queryKey: ["/api/zones"],
+  // Fetch overview data
+  const { data: overview, isLoading, refetch } = useQuery<OverviewData>({
+    queryKey: ["/api/overview", selectedSite],
     queryFn: async () => {
-      const response = await authService.fetchWithAuth("/api/zones");
-      if (!response.ok) throw new Error("Failed to fetch zones");
+      const params = new URLSearchParams();
+      if (selectedSite !== "all") {
+        params.append("site_id", selectedSite);
+      }
+      
+      const token = localStorage.getItem('auth_token');
+      const response = await fetch(`/api/overview?${params}`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        }
+      });
+      if (!response.ok) throw new Error("Failed to fetch overview");
       return response.json();
     },
+    refetchInterval: 30000, // Refresh every 30 seconds
   });
 
-  const { data: risks } = useQuery({
-    queryKey: ["/api/risks"],
-    queryFn: async () => {
-      const response = await authService.fetchWithAuth("/api/risks");
-      if (!response.ok) throw new Error("Failed to fetch risks");
-      return response.json();
-    },
-  });
-
-  const getSeverityBadge = (severity: string) => {
-    const variants = {
-      critical: "destructive",
-      high: "destructive", 
-      medium: "secondary",
-      low: "outline"
-    } as const;
-    return variants[severity as keyof typeof variants] || "outline";
+  const getStatusIcon = (status: string) => {
+    return status === "ok" || status === "OK" || status === "PASS" ? (
+      <CheckCircle className="w-4 h-4 text-green-600" />
+    ) : (
+      <XCircle className="w-4 h-4 text-red-600" />
+    );
   };
 
-  const getStatusBadge = (status: string) => {
-    const variants = {
-      new: "destructive",
-      acknowledged: "secondary",
-      investigating: "default",
-      resolved: "outline"
-    } as const;
-    return variants[status as keyof typeof variants] || "outline";
+  const formatLastUpdated = (timestamp: string) => {
+    const date = new Date(timestamp);
+    const now = new Date();
+    const diffMinutes = Math.floor((now.getTime() - date.getTime()) / (1000 * 60));
+    
+    if (diffMinutes < 1) return "Just now";
+    if (diffMinutes < 60) return `${diffMinutes}m ago`;
+    if (diffMinutes < 1440) return `${Math.floor(diffMinutes / 60)}h ago`;
+    return date.toLocaleDateString();
   };
-
-  // Calculate compliance percentages (mock calculation)
-  const complianceData = frameworks?.map((fw: any) => ({
-    name: fw.name,
-    code: fw.code,
-    percentage: Math.floor(Math.random() * 30) + 70 // 70-100% range
-  })) || [];
-
-  // Group zones by site
-  const siteZones = sites?.reduce((acc: any, site: any) => {
-    acc[site.id] = zones?.filter((zone: any) => zone.site_id === site.id) || [];
-    return acc;
-  }, {}) || {};
-
-  // Risk distribution
-  const riskDistribution = risks ? {
-    high: risks.filter((r: any) => r.risk_score >= 15).length,
-    medium: risks.filter((r: any) => r.risk_score >= 10 && r.risk_score < 15).length,
-    low: risks.filter((r: any) => r.risk_score < 10).length
-  } : { high: 0, medium: 0, low: 0 };
 
   return (
-    <div className="p-6 space-y-8">
-      {/* KPI Cards */}
-      <KPICards />
-
-      {/* Main Dashboard Grid */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
-        {/* Left Column - Charts and Events */}
-        <div className="xl:col-span-2 space-y-8">
-          {/* Security Posture Chart Placeholder */}
-          <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle>Security Posture Trends</CardTitle>
-                <select className="text-sm border border-gray-300 rounded px-3 py-1">
-                  <option>Last 30 days</option>
-                  <option>Last 90 days</option>
-                  <option>Last year</option>
-                </select>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="h-80 bg-gray-50 rounded-lg flex items-center justify-center">
-                <div className="text-center text-gray-500">
-                  <FileText className="h-16 w-16 mx-auto mb-4 opacity-50" />
-                  <p className="text-lg font-medium">Security Trends Chart</p>
-                  <p className="text-sm">Trend visualization would be displayed here</p>
-                </div>
-              </div>
-              <div className="flex items-center space-x-6 mt-4">
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-green-600 rounded-full"></div>
-                  <span className="text-sm text-gray-600">Control Coverage</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-blue-600 rounded-full"></div>
-                  <span className="text-sm text-gray-600">Risk Mitigation</span>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Recent Events Table */}
-          <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle>Recent Security Events</CardTitle>
-                <Link href="/events">
-                  <Button variant="outline" size="sm">
-                    View all events
-                    <ExternalLink className="w-4 h-4 ml-2" />
-                  </Button>
-                </Link>
-              </div>
-            </CardHeader>
-            <CardContent>
-              {eventsLoading ? (
-                <div className="space-y-4">
-                  {Array.from({ length: 3 }).map((_, i) => (
-                    <div key={i} className="flex items-center space-x-4">
-                      <Skeleton className="w-10 h-10 rounded-lg" />
-                      <div className="flex-1">
-                        <Skeleton className="h-4 w-64 mb-2" />
-                        <Skeleton className="h-3 w-32" />
-                      </div>
-                      <Skeleton className="w-16 h-6 rounded-full" />
-                    </div>
-                  ))}
-                </div>
-              ) : events && events.length > 0 ? (
-                <div className="space-y-4">
-                  {events.slice(0, 5).map((event: any) => (
-                    <div key={event.id} className="flex items-center justify-between p-4 border rounded-lg hover:bg-gray-50">
-                      <div className="flex items-center space-x-4">
-                        <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                          event.severity === 'high' || event.severity === 'critical' 
-                            ? 'bg-red-100' 
-                            : event.severity === 'medium' 
-                            ? 'bg-amber-100' 
-                            : 'bg-blue-100'
-                        }`}>
-                          <AlertTriangle className={`w-5 h-5 ${
-                            event.severity === 'high' || event.severity === 'critical' 
-                              ? 'text-red-600' 
-                              : event.severity === 'medium' 
-                              ? 'text-amber-600' 
-                              : 'text-blue-600'
-                          }`} />
-                        </div>
-                        <div>
-                          <p className="font-medium text-gray-900" data-testid={`event-summary-${event.id}`}>
-                            {event.summary}
-                          </p>
-                          <p className="text-sm text-gray-500">
-                            {new Date(event.occurred_at).toLocaleString()}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center space-x-2">
-                        <Badge variant={getSeverityBadge(event.severity)} data-testid={`event-severity-${event.id}`}>
-                          {event.severity}
-                        </Badge>
-                        <Badge variant={getStatusBadge(event.status)} data-testid={`event-status-${event.id}`}>
-                          {event.status}
-                        </Badge>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-center py-8 text-gray-500">
-                  <AlertTriangle className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                  <p>No recent security events</p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+    <div className="p-6 space-y-8" data-testid="dashboard-page">
+      {/* Header with Site Filter */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Overview</h1>
+          <p className="text-muted-foreground">
+            Audit-grade OT cybersecurity KPIs and operational metrics
+          </p>
         </div>
-
-        {/* Right Column - Summary Cards */}
-        <div className="space-y-8">
-          {/* Framework Compliance */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Framework Compliance</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                {complianceData.map((framework: any) => (
-                  <div key={framework.code}>
-                    <div className="flex justify-between items-center mb-2">
-                      <span className="text-sm font-medium text-gray-700">{framework.name}</span>
-                      <span className="text-sm text-gray-500">{framework.percentage}%</span>
-                    </div>
-                    <Progress value={framework.percentage} className="h-2" />
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Site Status */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Site Status</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                {sites?.map((site: any) => (
-                  <div key={site.id} className="border border-gray-200 rounded-lg p-4">
-                    <div className="flex items-center justify-between mb-3">
-                      <h4 className="font-medium text-gray-900" data-testid={`site-name-${site.id}`}>
-                        {site.name}
-                      </h4>
-                      <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200">
-                        Operational
-                      </Badge>
-                    </div>
-                    <div className="grid grid-cols-2 gap-4 text-sm">
-                      <div>
-                        <p className="text-gray-500">Zones</p>
-                        <p className="font-medium" data-testid={`site-zones-${site.id}`}>
-                          {siteZones[site.id]?.length || 0}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-gray-500">SL Target</p>
-                        <p className="font-medium">SL-2</p>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Quick Actions */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Quick Actions</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3">
-                <Button 
-                  variant="outline" 
-                  className="w-full justify-start" 
-                  asChild
-                  data-testid="button-import-assets"
-                >
-                  <Link href="/assets">
-                    <Upload className="w-4 h-4 mr-3" />
-                    Import Assets CSV
-                  </Link>
-                </Button>
-                
-                <Button 
-                  variant="outline" 
-                  className="w-full justify-start" 
-                  asChild
-                  data-testid="button-create-incident"
-                >
-                  <Link href="/incidents">
-                    <Plus className="w-4 h-4 mr-3" />
-                    Create Incident
-                  </Link>
-                </Button>
-                
-                <Button 
-                  variant="outline" 
-                  className="w-full justify-start" 
-                  asChild
-                  data-testid="button-generate-report"
-                >
-                  <Link href="/reports">
-                    <FileText className="w-4 h-4 mr-3" />
-                    Generate Report
-                  </Link>
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+        <div className="flex items-center gap-4">
+          <Select value={selectedSite} onValueChange={setSelectedSite}>
+            <SelectTrigger className="w-48" data-testid="site-filter">
+              <SelectValue placeholder="Select site..." />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Sites</SelectItem>
+              {sites?.map((site: any) => (
+                <SelectItem key={site.id} value={site.id}>
+                  {site.name === "Jade offshore facility" ? "Jade Offshore Facility" : site.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button 
+            variant="outline" 
+            size="sm" 
+            onClick={() => refetch()}
+            data-testid="button-refresh"
+          >
+            <RefreshCw className="w-4 h-4 mr-2" />
+            Refresh
+          </Button>
         </div>
       </div>
 
-      {/* Network Segmentation Overview */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <CardTitle>Network Segmentation Overview</CardTitle>
+      {/* Last Updated */}
+      {overview && (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Clock className="w-4 h-4" />
+          Last updated: {formatLastUpdated(overview.meta.refreshed_at)}
+        </div>
+      )}
+
+      {/* Main KPI Grid */}
+      {isLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+          {Array.from({ length: 20 }).map((_, i) => (
+            <Card key={i}>
+              <CardHeader className="pb-2">
+                <Skeleton className="h-4 w-32" />
+              </CardHeader>
+              <CardContent>
+                <Skeleton className="h-8 w-16 mb-2" />
+                <Skeleton className="h-3 w-24" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      ) : overview ? (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            {/* Compliance KPIs */}
+            <Link href="/frameworks">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">Controls Implemented</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-blue-600">
+                    {Math.round(overview.compliance.implemented_pct * 100)}%
+                  </div>
+                  <Progress value={overview.compliance.implemented_pct * 100} className="mt-2" />
+                </CardContent>
+              </Card>
+            </Link>
+
+            <Link href="/evidence">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">Evidence Coverage</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-green-600">
+                    {Math.round(overview.compliance.evidence_pct * 100)}%
+                  </div>
+                  <Progress value={overview.compliance.evidence_pct * 100} className="mt-2" />
+                </CardContent>
+              </Card>
+            </Link>
+
+            <Link href="/frameworks">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">Reviews On-Time</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-green-600">
+                    {Math.round(overview.compliance.reviews_on_time_pct * 100)}%
+                  </div>
+                  <Progress value={overview.compliance.reviews_on_time_pct * 100} className="mt-2" />
+                </CardContent>
+              </Card>
+            </Link>
+
             <Link href="/network">
-              <Button variant="outline" size="sm">
-                View network map
-                <ExternalLink className="w-4 h-4 ml-2" />
-              </Button>
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">Zones Meeting SL-T</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-blue-600">
+                    {Math.round(overview.segmentation.zones_meeting_slt_pct * 100)}%
+                  </div>
+                  <Progress value={overview.segmentation.zones_meeting_slt_pct * 100} className="mt-2" />
+                </CardContent>
+              </Card>
+            </Link>
+
+            {/* Integrity KPIs */}
+            <Link href="/backups">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium flex items-center gap-2">
+                    Backups
+                    {getStatusIcon(overview.integrity.backup.last)}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-lg font-bold">
+                    {Math.round(overview.integrity.backup.success30 * 100)}% (30d)
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    Last: {overview.integrity.backup.last.toUpperCase()}
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            <Link href="/backups">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium flex items-center gap-2">
+                    Restore Drill
+                    {getStatusIcon(overview.integrity.restore_drill.status)}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-lg font-bold">
+                    {overview.integrity.restore_drill.status}
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    {overview.integrity.restore_drill.days_since} days ago
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            <Link href="/audit/seals">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium flex items-center gap-2">
+                    Audit Seals Chain
+                    {getStatusIcon(overview.integrity.audit_seals.chain)}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-lg font-bold">
+                    {overview.integrity.audit_seals.chain}
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    Chain integrity verified
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            {/* Detection KPIs */}
+            <Link href="/ndr/darktrace">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">Darktrace Breaches</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-red-600">
+                    {overview.detection.darktrace.crit_high_7}
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    {overview.detection.darktrace.crit_high_30} in 30d (Crit/High)
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            <Link href="/events">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">Policy Violations</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-yellow-600">
+                    {overview.detection.policy_violations.last7}
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    {overview.detection.policy_violations.last30} in 30d
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            <Link href="/incidents">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">MTTD / MTTR</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-lg font-bold">
+                    {overview.detection.mttd_hours}h / {overview.detection.mttr_hours}h
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    Mean Time to Detect/Resolve
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            {/* Hygiene KPIs */}
+            <Link href="/vulnerabilities">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">Vulnerabilities</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-red-600">
+                    {overview.hygiene.vulns.critical + overview.hygiene.vulns.high}
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    {overview.hygiene.vulns.critical} Critical, {overview.hygiene.vulns.high} High
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            <Link href="/certificates">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">Certificates Expiring</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-yellow-600">
+                    {overview.hygiene.certs.exp30}
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    {overview.hygiene.certs.exp90} in ≤90d
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            <Link href="/patches">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">Patch Campaigns</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-blue-600">
+                    {Math.round(overview.hygiene.patch.quarter_pct * 100)}%
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    This quarter progress
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            {/* Operations KPIs */}
+            <Link href="/health">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">Sensor Health</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-green-600">
+                    {Math.round(overview.ops.sensors_ok_pct * 100)}%
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    Queue: {overview.ops.ingest_queue_s}s
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            <Link href="/pms">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">PMS On-Time</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-green-600">
+                    {Math.round(overview.ops.pms.on_time_pct * 100)}%
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    {overview.ops.pms.overdue} overdue
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            {/* Exposure KPIs */}
+            <Link href="/external-connections">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">External Connections</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-green-600">
+                    {Math.round(overview.exposure.external_connections_valid_pct * 100)}%
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    Valid certificates
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            <Link href="/licensing">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">Licenses Expiring</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-yellow-600">
+                    {overview.exposure.licenses_exp90}
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    ≤90 days
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            <Link href="/exceptions">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">Exceptions</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-blue-600">
+                    {overview.exposure.exceptions.open}
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    {overview.exposure.exceptions.expired} expired
+                  </div>
+                </CardContent>
+              </Card>
             </Link>
           </div>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            {sites?.map((site: any) => (
-              <div key={site.id}>
-                <h4 className="font-medium text-gray-900 mb-4" data-testid={`network-site-${site.id}`}>
-                  {site.name}
-                </h4>
-                <div className="space-y-3">
-                  {siteZones[site.id]?.map((zone: any) => (
-                    <div key={zone.id} className={`flex items-center justify-between p-3 rounded-lg border ${
-                      zone.name.includes('DMZ') 
-                        ? 'bg-blue-50 border-blue-200'
-                        : zone.name.includes('L3')
-                        ? 'bg-green-50 border-green-200'
-                        : 'bg-red-50 border-red-200'
-                    }`}>
-                      <div className="flex items-center space-x-3">
-                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${
-                          zone.name.includes('DMZ') 
-                            ? 'bg-blue-600'
-                            : zone.name.includes('L3')
-                            ? 'bg-green-600'
-                            : 'bg-red-600'
-                        }`}>
-                          {zone.name.includes('DMZ') ? (
-                            <Network className="text-white h-4 w-4" />
-                          ) : zone.name.includes('L3') ? (
-                            <Cog className="text-white h-4 w-4" />
-                          ) : (
-                            <Microchip className="text-white h-4 w-4" />
-                          )}
-                        </div>
-                        <div>
-                          <p className="text-sm font-medium" data-testid={`zone-name-${zone.id}`}>
-                            {zone.name}
-                          </p>
-                          <p className="text-xs text-gray-600">{zone.description}</p>
-                        </div>
-                      </div>
-                      <span className="text-sm font-medium" data-testid={`zone-sl-target-${zone.id}`}>
-                        {zone.sl_target}
+
+          {/* Framework Compliance Details */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Framework Compliance Overview</CardTitle>
+              <CardDescription>
+                Implementation status across cybersecurity frameworks
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                {overview.compliance.by_framework.map((framework) => (
+                  <div key={framework.name} className="space-y-2">
+                    <div className="flex justify-between items-center">
+                      <span className="text-sm font-medium">{framework.name}</span>
+                      <span className="text-sm text-muted-foreground">
+                        {Math.round(framework.pct * 100)}%
                       </span>
                     </div>
-                  ))}
-                </div>
+                    <Progress value={framework.pct * 100} className="h-2" />
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+            </CardContent>
+          </Card>
+        </>
+      ) : (
+        <div className="text-center py-8 text-muted-foreground">
+          Failed to load overview data
+        </div>
+      )}
 
-      {/* Risk Summary */}
+      {/* Quick Actions */}
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between">
-            <CardTitle>Risk Summary</CardTitle>
-            <Link href="/risks">
-              <Button variant="outline" size="sm">
-                View risk register
-                <ExternalLink className="w-4 h-4 ml-2" />
-              </Button>
-            </Link>
-          </div>
+          <CardTitle>Quick Actions</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {/* Risk Distribution */}
-            <div className="text-center">
-              <div className="relative w-32 h-32 mx-auto mb-4">
-                <div className="w-32 h-32 rounded-full bg-gray-100 flex items-center justify-center">
-                  <div className="w-20 h-20 rounded-full bg-white flex items-center justify-center">
-                    <div className="text-center">
-                      <p className="text-2xl font-bold text-gray-900" data-testid="total-risks">
-                        {riskDistribution.high + riskDistribution.medium + riskDistribution.low}
-                      </p>
-                      <p className="text-xs text-gray-500">Total Risks</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div className="space-y-2 text-sm">
-                <div className="flex items-center justify-center space-x-2">
-                  <div className="w-3 h-3 bg-red-500 rounded-full"></div>
-                  <span data-testid="high-risks">{riskDistribution.high} High</span>
-                </div>
-                <div className="flex items-center justify-center space-x-2">
-                  <div className="w-3 h-3 bg-amber-500 rounded-full"></div>
-                  <span data-testid="medium-risks">{riskDistribution.medium} Medium</span>
-                </div>
-                <div className="flex items-center justify-center space-x-2">
-                  <div className="w-3 h-3 bg-green-500 rounded-full"></div>
-                  <span data-testid="low-risks">{riskDistribution.low} Low</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Top Risks */}
-            <div className="md:col-span-2">
-              <h4 className="font-medium text-gray-900 mb-4">Top Risks Requiring Attention</h4>
-              <div className="space-y-3">
-                {risks?.filter((r: any) => r.risk_score >= 15).slice(0, 3).map((risk: any, index: number) => (
-                  <div key={risk.id} className="flex items-start space-x-3 p-3 bg-red-50 rounded-lg border border-red-200">
-                    <div className="w-6 h-6 bg-red-600 rounded-full flex items-center justify-center mt-0.5">
-                      <span className="text-white text-xs font-bold">{index + 1}</span>
-                    </div>
-                    <div className="flex-1">
-                      <p className="text-sm font-medium text-gray-900" data-testid={`risk-scenario-${risk.id}`}>
-                        {risk.scenario}
-                      </p>
-                      <p className="text-xs text-gray-600 mt-1">
-                        Score: {risk.risk_score} • Next Review: {new Date(risk.next_review_at).toLocaleDateString()}
-                      </p>
-                    </div>
-                    <Badge variant="destructive" className="text-xs">
-                      High
-                    </Badge>
-                  </div>
-                )) || (
-                  <div className="text-center py-4 text-gray-500">
-                    <p>No high-risk scenarios identified</p>
-                  </div>
-                )}
-              </div>
-            </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <Button variant="outline" className="justify-start" asChild>
+              <Link href="/incidents">
+                <Plus className="w-4 h-4 mr-3" />
+                Create Incident
+              </Link>
+            </Button>
+            <Button variant="outline" className="justify-start" asChild>
+              <Link href="/reports">
+                <FileText className="w-4 h-4 mr-3" />
+                Generate Report
+              </Link>
+            </Button>
+            <Button variant="outline" className="justify-start" asChild>
+              <Link href="/evidence">
+                <Upload className="w-4 h-4 mr-3" />
+                Upload Evidence
+              </Link>
+            </Button>
           </div>
         </CardContent>
       </Card>

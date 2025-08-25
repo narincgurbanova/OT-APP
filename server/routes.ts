@@ -1858,6 +1858,73 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Overview aggregator endpoint
+  app.get("/api/overview", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const siteId = req.query.site_id as string;
+      const range = parseInt(req.query.range as string) || 30;
+      
+      // Mock comprehensive overview data for audit-grade OT KPIs
+      const overview = {
+        compliance: {
+          implemented_pct: 0.62,
+          evidence_pct: 0.57,
+          reviews_on_time_pct: 0.91,
+          by_framework: [
+            { name: "IEC 62443", pct: 0.58 },
+            { name: "NIST CSF 2.0", pct: 0.69 },
+            { name: "ISO 27019", pct: 0.61 },
+            { name: "Dubai DESC ISR", pct: 0.59 }
+          ]
+        },
+        integrity: {
+          backup: { last: "ok", success30: 0.97 },
+          restore_drill: { status: "PASS", days_since: 32 },
+          audit_seals: { chain: "OK" }
+        },
+        detection: {
+          darktrace: { crit_high_7: 2, crit_high_30: 5 },
+          policy_violations: { last7: 9, last30: 21 },
+          mttd_hours: 2.4,
+          mttr_hours: 14.7
+        },
+        hygiene: {
+          vulns: { critical: 1, high: 3 },
+          certs: { exp30: 2, exp90: 4 },
+          patch: { quarter_pct: 0.44 }
+        },
+        ops: {
+          sensors_ok_pct: 0.95,
+          ingest_queue_s: 18,
+          pms: { on_time_pct: 0.86, overdue: 3 }
+        },
+        exposure: {
+          external_connections_valid_pct: 0.9,
+          licenses_exp90: 3,
+          exceptions: { open: 2, expired: 0 }
+        },
+        segmentation: {
+          zones_meeting_slt_pct: 0.83
+        },
+        meta: {
+          refreshed_at: new Date().toISOString()
+        }
+      };
+
+      // Apply site filtering if specified
+      if (siteId && siteId !== 'all') {
+        // Adjust metrics for specific site
+        overview.compliance.implemented_pct *= 0.95; // Site-specific variations
+        overview.detection.darktrace.crit_high_7 = Math.floor(overview.detection.darktrace.crit_high_7 * 0.6);
+        overview.hygiene.vulns.critical = Math.floor(overview.hygiene.vulns.critical * 0.5);
+      }
+
+      res.json(overview);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch overview data" });
+    }
+  });
+
   // External Connections endpoints
   app.get("/api/external-connections", authenticateToken, requireRole(['viewer', 'analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
     try {
