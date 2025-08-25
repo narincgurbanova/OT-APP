@@ -1,0 +1,109 @@
+“Admin section shows empty; fix RBAC + section render”
+
+Issue
+Admin section appears empty. Likely causes: role string casing, exact path filters, or headings suppressed when all children are filtered.
+
+Please implement the following fixes:
+
+1) Expose current user/role (backend)
+
+Add an auth probe so we can verify the UI is reading the right role:
+
+// GET /api/auth/me  (requires login)
+res.json({ user: { id, email, role, name }});
+
+2) Normalize role in the frontend
+// src/lib/rbac.ts
+export type Role = "Viewer"|"Analyst"|"Engineer"|"Admin";
+
+function normalizeRole(role?: string): Role {
+  const r = (role || "Viewer").toLowerCase();
+  if (r === "admin") return "Admin";
+  if (r === "engineer") return "Engineer";
+  if (r === "analyst") return "Analyst";
+  return "Viewer";
+}
+
+export function canView(path: string, rawRole?: string) {
+  const role = normalizeRole(rawRole);
+  // Admin sees everything
+  if (role === "Admin") return true;
+
+  // Use prefix checks, not exact string equality
+  const adminOnlyPrefixes = ["/integrations", "/reports/schedules", "/admin"];
+  const engineerOnlyPrefixes = ["/backups","/integrity","/certificates","/remote-sessions","/patches"];
+
+  const startsWithAny = (p: string, arr: string[]) => arr.some(a => p.startsWith(a));
+
+  if (role === "Engineer") {
+    return !startsWithAny(path, adminOnlyPrefixes);
+  }
+  if (role === "Analyst") {
+    return !startsWithAny(path, adminOnlyPrefixes) && !startsWithAny(path, engineerOnlyPrefixes);
+  }
+
+  // Viewer allowlist (prefixes)
+  const viewerPrefixes = [
+    "/", "/frameworks", "/evidence", "/exceptions",
+    "/risks", "/assets", "/vulnerabilities", "/segmentation",
+    "/events", "/incidents", "/suppliers", "/reports", "/training", "/scorecard"
+  ];
+  return startsWithAny(path, viewerPrefixes);
+}
+
+3) Keep headings visible and expanded when they have visible children
+// src/components/nav/Sidebar.tsx (pseudo)
+const sections = groupBy(NAV, item => item.heading || "_root");
+
+// Render each section only if it has at least one VISIBLE child
+Object.entries(sections).map(([heading, items]) => {
+  const visible = items.filter(i => !i.heading && canView(i.path, user.role));
+  if (visible.length === 0) return null; // hide empty headings
+  return (
+    <Section key={heading} title={heading === "_root" ? null : heading} defaultOpen>
+      {visible.map(i => <NavItem key={i.path} {...i} />)}
+    </Section>
+  );
+});
+
+
+If your current renderer hides all items when one fails, switch to per-item filtering like above.
+
+4) Verify Admin really sees Admin items
+
+Ensure the Admin paths exist in sidebar.ts:
+
+/integrations
+
+/integrations/darktrace
+
+/admin/users
+
+/admin/settings
+
+Confirm each has a route + stub (no 404s).
+
+5) Add a tiny “role probe” in the UI (for quick sanity)
+// e.g., in the sidebar footer
+const { user } = useAuth();
+<div className="px-3 py-2 text-xs text-gray-500">
+  Signed in as: {user?.email} • Role: {user?.role}
+</div>
+
+6) Acceptance (please confirm)
+
+GET /api/auth/me shows role: "Admin" for the admin account.
+
+Admin login shows Integrations, Darktrace Connector, Users & Roles, Settings under Admin.
+
+Engineer login hides Admin items but shows Backups/Certificates/Integrity/Remote Sessions.
+
+Viewer login shows only read-only sections.
+
+Deep-linking /admin/users works (no 404), non-admin gets 403 JSON.
+
+Quick self-check you can run now
+
+Log in as admin@local and open /api/auth/me in a new tab → confirm "role":"Admin".
+
+Refresh the app. If the footer shows Role: Admin and items still don’t appear, the filter is still too strict—ensure the prefix logic above is deployed and the paths match your NAV config exactly.

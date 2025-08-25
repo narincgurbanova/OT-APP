@@ -635,6 +635,63 @@ export const access_review_items = pgTable("access_review_items", {
   created_at: timestamp("created_at").notNull().default(sql`now()`)
 });
 
+// SSO Configuration
+export const sso_providers = pgTable("sso_providers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  provider_type: text("provider_type").notNull(), // oidc, saml
+  enabled: boolean("enabled").notNull().default(false),
+  client_id: text("client_id"),
+  client_secret: text("client_secret"),
+  discovery_url: text("discovery_url"), // For OIDC
+  metadata_url: text("metadata_url"), // For SAML
+  role_mapping: json("role_mapping").notNull().default("{}"), // Map SSO groups to roles
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Alert Rules
+export const alert_rules = pgTable("alert_rules", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  badge_path: text("badge_path").notNull(), // /backups, /certificates, etc.
+  rule_type: text("rule_type").notNull(), // threshold, status, age
+  threshold_value: integer("threshold_value"),
+  threshold_operator: text("threshold_operator"), // gt, lt, eq
+  status_values: json("status_values").notNull().default("[]"), // For status-based rules
+  age_hours: integer("age_hours"), // For age-based rules
+  severity: text("severity").notNull().default("medium"), // low, medium, high, critical
+  notification_channels: json("notification_channels").notNull().default("[]"), // email, webhook, syslog
+  enabled: boolean("enabled").notNull().default(true),
+  last_triggered: timestamp("last_triggered"),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Metrics and Job Health
+export const metric_samples = pgTable("metric_samples", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  metric_name: text("metric_name").notNull(),
+  metric_type: text("metric_type").notNull(), // gauge, counter, histogram
+  labels: json("labels").notNull().default("{}"),
+  value: real("value").notNull(),
+  timestamp: timestamp("timestamp").notNull().default(sql`now()`)
+});
+
+// Restore Drill Automation
+export const restore_drills = pgTable("restore_drills", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  backup_id: varchar("backup_id").notNull().references(() => backups.id),
+  drill_type: text("drill_type").notNull().default("automated"), // automated, manual
+  started_at: timestamp("started_at").notNull().default(sql`now()`),
+  completed_at: timestamp("completed_at"),
+  status: text("status").notNull().default("running"), // running, passed, failed
+  test_results: json("test_results").notNull().default("{}"),
+  evidence_files: json("evidence_files").notNull().default("[]"),
+  pms_task_id: varchar("pms_task_id").references(() => pms_tasks.id),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Database indexes for performance (will be added manually if needed)
+
 // Type exports
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
@@ -729,6 +786,14 @@ export type AccessReviewCycle = typeof access_review_cycles.$inferSelect;
 export type InsertAccessReviewCycle = typeof access_review_cycles.$inferInsert;
 export type AccessReviewItem = typeof access_review_items.$inferSelect;
 export type InsertAccessReviewItem = typeof access_review_items.$inferInsert;
+export type SSOProvider = typeof sso_providers.$inferSelect;
+export type InsertSSOProvider = typeof sso_providers.$inferInsert;
+export type AlertRule = typeof alert_rules.$inferSelect;
+export type InsertAlertRule = typeof alert_rules.$inferInsert;
+export type MetricSample = typeof metric_samples.$inferSelect;
+export type InsertMetricSample = typeof metric_samples.$inferInsert;
+export type RestoreDrill = typeof restore_drills.$inferSelect;
+export type InsertRestoreDrill = typeof restore_drills.$inferInsert;
 
 // Zod schemas for validation
 export const insertUserSchema = createInsertSchema(users).omit({ id: true, created_at: true });
@@ -901,4 +966,21 @@ export const insertAccessReviewCycleSchema = createInsertSchema(access_review_cy
 export const insertAccessReviewItemSchema = createInsertSchema(access_review_items).omit({ 
   id: true, 
   created_at: true 
+});
+export const insertSSOProviderSchema = createInsertSchema(sso_providers).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertAlertRuleSchema = createInsertSchema(alert_rules).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertMetricSampleSchema = createInsertSchema(metric_samples).omit({ 
+  id: true, 
+  timestamp: true 
+});
+export const insertRestoreDrillSchema = createInsertSchema(restore_drills).omit({ 
+  id: true, 
+  created_at: true,
+  started_at: true 
 });
