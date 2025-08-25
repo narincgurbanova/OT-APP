@@ -9,18 +9,30 @@ async function throwIfResNotOk(res: Response) {
 
 export async function apiRequest<T = any>(
   url: string,
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' = 'GET',
-  data?: any
+  options: {
+    method?: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
+    data?: any;
+    headers?: Record<string, string>;
+    multipart?: boolean;
+  } = {}
 ): Promise<T> {
+  const { method = 'GET', data, headers = {}, multipart = false } = options;
+  
   const opts: RequestInit = {
     method,
     credentials: 'include',
     headers: {}
   };
 
+  // Add auth token if available
+  const token = localStorage.getItem('auth_token');
+  if (token) {
+    (opts.headers as Record<string, string>)['Authorization'] = `Bearer ${token}`;
+  }
+
   if (data !== undefined) {
-    if (data instanceof FormData) {
-      // Let the browser set the multipart boundary
+    if (multipart && data instanceof FormData) {
+      // IMPORTANT: DO NOT set Content-Type for FormData - let browser handle boundary
       opts.body = data;
     } else {
       (opts.headers as Record<string, string>)['Content-Type'] = 'application/json';
@@ -28,14 +40,37 @@ export async function apiRequest<T = any>(
     }
   }
 
+  // Merge additional headers
+  Object.assign(opts.headers, headers);
+
+  // Avoid logging FormData via postMessage to prevent cloning errors
+  try {
+    if (!(data instanceof FormData)) {
+      window.postMessage({ type: "api-call", url, method }, "*");
+    } else {
+      window.postMessage({ type: "api-call", url, method, note: "multipart" }, "*");
+    }
+  } catch { 
+    // Ignore logging errors 
+  }
+
   const res = await fetch(url, opts);
   if (!res.ok) {
     const text = await res.text().catch(() => '');
-    throw new Error(`HTTP ${res.status} ${res.statusText} for ${url} :: ${text}`);
+    throw new Error(text || `HTTP ${res.status} ${res.statusText}`);
   }
   
   const contentType = res.headers.get('content-type') || '';
   return contentType.includes('application/json') ? (await res.json()) : (await res.text() as any);
+}
+
+// Legacy method signature for backwards compatibility
+export async function apiRequestLegacy<T = any>(
+  url: string,
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' = 'GET',
+  data?: any
+): Promise<T> {
+  return apiRequest<T>(url, { method, data });
 }
 
 type UnauthorizedBehavior = "returnNull" | "throw";

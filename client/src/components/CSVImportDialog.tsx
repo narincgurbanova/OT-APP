@@ -44,7 +44,8 @@ export default function CSVImportDialog({
     mutationFn: async (formData: FormData) => {
       return apiRequest(`/api/${importType}/import`, {
         method: 'POST',
-        body: formData,
+        data: formData,
+        multipart: true
       });
     },
     onSuccess: (result: ImportResult) => {

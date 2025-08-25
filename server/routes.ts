@@ -36,6 +36,14 @@ const upload = multer({
   }
 });
 
+// Configure multer for CSV imports (memory storage)
+const uploadCSV = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 5 * 1024 * 1024 // 5MB limit for CSV files
+  }
+});
+
 export async function registerRoutes(app: Express): Promise<Server> {
   
   // Authentication routes
@@ -2220,17 +2228,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Vendor Portfolio - Organizations Import
-  app.post("/api/organizations/import", authenticateToken, requireRole(['admin', 'engineer']), auditLog('import'), upload.single('file'), async (req: AuthenticatedRequest, res) => {
+  app.post("/api/organizations/import", authenticateToken, requireRole(['admin', 'engineer']), auditLog('import'), uploadCSV.single('file'), async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.file) {
         return res.status(400).json({ error: "No file uploaded" });
       }
 
-      const csvContent = await fs.readFile(req.file.path, 'utf-8');
+      const csvContent = req.file.buffer.toString('utf-8');
       const lines = csvContent.split('\n').filter(line => line.trim());
       
       if (lines.length < 2) {
-        await fs.unlink(req.file.path);
         return res.status(400).json({ error: "CSV must have header and at least one data row" });
       }
 
@@ -2280,26 +2287,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
-      await fs.unlink(req.file.path);
       res.json({ inserted, updated, skipped, errors });
     } catch (error) {
-      if (req.file) await fs.unlink(req.file.path).catch(() => {});
       res.status(500).json({ error: "Failed to import organizations" });
     }
   });
 
   // Contacts Import
-  app.post("/api/contacts/import", authenticateToken, requireRole(['admin', 'engineer']), auditLog('import'), upload.single('file'), async (req: AuthenticatedRequest, res) => {
+  app.post("/api/contacts/import", authenticateToken, requireRole(['admin', 'engineer']), auditLog('import'), uploadCSV.single('file'), async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.file) {
         return res.status(400).json({ error: "No file uploaded" });
       }
 
-      const csvContent = await fs.readFile(req.file.path, 'utf-8');
+      const csvContent = req.file.buffer.toString('utf-8');
       const lines = csvContent.split('\n').filter(line => line.trim());
       
       if (lines.length < 2) {
-        await fs.unlink(req.file.path);
         return res.status(400).json({ error: "CSV must have header and at least one data row" });
       }
 
@@ -2375,26 +2379,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
-      await fs.unlink(req.file.path);
       res.json({ inserted, updated, skipped, errors });
     } catch (error) {
-      if (req.file) await fs.unlink(req.file.path).catch(() => {});
       res.status(500).json({ error: "Failed to import contacts" });
     }
   });
 
   // Contact Assignments Import
-  app.post("/api/contact-assignments/import", authenticateToken, requireRole(['admin', 'engineer']), auditLog('import'), upload.single('file'), async (req: AuthenticatedRequest, res) => {
+  app.post("/api/contact-assignments/import", authenticateToken, requireRole(['admin', 'engineer']), auditLog('import'), uploadCSV.single('file'), async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.file) {
         return res.status(400).json({ error: "No file uploaded" });
       }
 
-      const csvContent = await fs.readFile(req.file.path, 'utf-8');
+      const csvContent = req.file.buffer.toString('utf-8');
       const lines = csvContent.split('\n').filter(line => line.trim());
       
       if (lines.length < 2) {
-        await fs.unlink(req.file.path);
         return res.status(400).json({ error: "CSV must have header and at least one data row" });
       }
 
@@ -2467,10 +2468,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
-      await fs.unlink(req.file.path);
       res.json({ inserted, updated, skipped, errors });
     } catch (error) {
-      if (req.file) await fs.unlink(req.file.path).catch(() => {});
       res.status(500).json({ error: "Failed to import contact assignments" });
     }
   });
