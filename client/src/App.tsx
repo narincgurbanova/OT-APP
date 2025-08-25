@@ -26,6 +26,7 @@ import Spares from "@/pages/Spares";
 import Contacts from "@/pages/Contacts";
 import NDRDarktrace from "@/pages/NDRDarktrace";
 import Health from "@/pages/Health";
+import ThreatAdvisories from "@/pages/ThreatAdvisories";
 import Sidebar from "@/components/sidebar";
 import Header from "@/components/header";
 
@@ -226,9 +227,9 @@ function Router() {
         </ProtectedRoute>
       </Route>
       {/* Add-ons */}
-      <Route path="/advisories">
+      <Route path="/threat-advisories">
         <ProtectedRoute>
-          <Stub title="Threat Advisories" />
+          <ThreatAdvisories />
         </ProtectedRoute>
       </Route>
       <Route path="/lifecycle">

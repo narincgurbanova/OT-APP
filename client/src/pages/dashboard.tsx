@@ -51,6 +51,12 @@ interface OverviewData {
     certs: { exp30: number; exp90: number };
     patch: { quarter_pct: number };
   };
+  threat_intel: {
+    new_advisories: number;
+    kev_items: number;
+    matched_assets: number;
+    feeds_active: number;
+  };
   ops: {
     sensors_ok_pct: number;
     ingest_queue_s: number;
@@ -431,6 +437,71 @@ export default function Dashboard() {
                   </div>
                   <div className="text-sm text-muted-foreground">
                     This quarter progress
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            {/* Threat Intelligence KPIs */}
+            <Link href="/threat-advisories">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">New Advisories</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-orange-600">
+                    {overview.threat_intel?.new_advisories || 0}
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    Unprocessed threat intel
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            <Link href="/threat-advisories?tab=kev">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">KEV Items</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-red-600">
+                    {overview.threat_intel?.kev_items || 0}
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    Known exploited vulnerabilities
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            <Link href="/threat-advisories?tab=matched">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">Matched Assets</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-blue-600">
+                    {overview.threat_intel?.matched_assets || 0}
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    Assets with threat matches
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            <Link href="/threat-advisories?tab=rules">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">Active Feeds</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-green-600">
+                    {overview.threat_intel?.feeds_active || 0}
+                  </div>
+                  <div className="text-sm text-muted-foreground">
+                    Ingesting threat intelligence
                   </div>
                 </CardContent>
               </Card>

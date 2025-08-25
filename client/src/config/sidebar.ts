@@ -54,7 +54,7 @@ export const NAV = [
 
   // Optional add-ons (enable now with stubs)
   { heading: "Add-ons" },
-  { label: "Threat Advisories", path: "/advisories", icon: "Newspaper" },
+  { label: "Threat Advisories", path: "/threat-advisories", icon: "Shield" },
   { label: "EOL / Lifecycle", path: "/lifecycle", icon: "TimerReset" },
   { label: "Safety & SMS", path: "/safety", icon: "LifeBuoy" },
   { label: "OT Scorecard", path: "/scorecard", icon: "Trophy" },

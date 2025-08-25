@@ -802,6 +802,74 @@ export const external_links = pgTable("external_links", {
   site_idx: index("ix_external_links_site").on(table.site_id),
 }));
 
+// Threat Intelligence System
+export const intel_feeds = pgTable("intel_feeds", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  type: text("type").notNull(), // rss, http-json, taxii, email
+  method: text("method").notNull(), // GET, POST
+  url: text("url").notNull(),
+  auth_json: json("auth_json"), // authentication config
+  enabled: boolean("enabled").notNull().default(true),
+  schedule_cron: text("schedule_cron").notNull().default("0 6 * * *"), // daily at 6am UTC
+  last_run_at: timestamp("last_run_at"),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+export const intel_items = pgTable("intel_items", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  feed_id: varchar("feed_id").notNull().references(() => intel_feeds.id, { onDelete: "cascade" }),
+  first_seen: timestamp("first_seen").notNull().default(sql`now()`),
+  title: text("title").notNull(),
+  summary: text("summary"),
+  severity: text("severity").notNull().default("medium"), // low, medium, high, critical
+  cvss: real("cvss"),
+  exploited: boolean("exploited").notNull().default(false),
+  cves: json("cves").notNull().default("[]"), // array of CVE IDs
+  vendors: json("vendors").notNull().default("[]"), // array of vendor names
+  products: json("products").notNull().default("[]"), // array of product names
+  ics_tags: json("ics_tags").notNull().default("[]"), // ICS/OT specific tags
+  attack_techniques: json("attack_techniques").notNull().default("[]"), // MITRE ATT&CK techniques
+  iocs: json("iocs").notNull().default("[]"), // indicators of compromise
+  source_url: text("source_url"),
+  raw: json("raw"), // original source data
+  status: text("status").notNull().default("new"), // new, triaged, closed
+  created_at: timestamp("created_at").notNull().default(sql`now()`),
+  updated_at: timestamp("updated_at").notNull().default(sql`now()`)
+}, (table) => ({
+  idx_cves: index("idx_intel_items_cves").on(table.cves),
+  idx_vendors: index("idx_intel_items_vendors").on(table.vendors),
+  idx_status: index("idx_intel_items_status").on(table.status),
+  idx_first_seen: index("idx_intel_items_first_seen").on(table.first_seen),
+  idx_severity: index("idx_intel_items_severity").on(table.severity)
+}));
+
+export const intel_asset_matches = pgTable("intel_asset_matches", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  item_id: varchar("item_id").notNull().references(() => intel_items.id, { onDelete: "cascade" }),
+  asset_id: varchar("asset_id").notNull().references(() => assets.id, { onDelete: "cascade" }),
+  fields: json("fields").notNull().default("{}"), // matched fields (vendor, model, cve, etc)
+  matched_at: timestamp("matched_at").notNull().default(sql`now()`)
+}, (table) => ({
+  idx_item: index("idx_intel_matches_item").on(table.item_id),
+  idx_asset: index("idx_intel_matches_asset").on(table.asset_id),
+  unique_match: unique("unique_intel_asset_match").on(table.item_id, table.asset_id)
+}));
+
+export const intel_actions = pgTable("intel_actions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  item_id: varchar("item_id").notNull().references(() => intel_items.id, { onDelete: "cascade" }),
+  action_type: text("action_type").notNull(), // create_vuln, open_incident, open_risk, start_patch
+  ref_id: varchar("ref_id"), // UUID reference to created vulnerability/incident/risk/patch campaign
+  status: text("status").notNull().default("queued"), // queued, done, error
+  notes: text("notes"),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+}, (table) => ({
+  idx_item: index("idx_intel_actions_item").on(table.item_id),
+  idx_status: index("idx_intel_actions_status").on(table.status),
+  idx_type: index("idx_intel_actions_type").on(table.action_type)
+}));
+
 // Note: Add drawing_id column to existing zones and conduits tables via migration
 // This will be handled in the database schema update
 
@@ -1136,6 +1204,26 @@ export const insertRemoteSessionContactSchema = createInsertSchema(remote_sessio
   created_at: true 
 });
 
+// Intel insert schemas
+export const insertIntelFeedSchema = createInsertSchema(intel_feeds).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertIntelItemSchema = createInsertSchema(intel_items).omit({ 
+  id: true, 
+  first_seen: true,
+  created_at: true,
+  updated_at: true 
+});
+export const insertIntelAssetMatchSchema = createInsertSchema(intel_asset_matches).omit({ 
+  id: true, 
+  matched_at: true 
+});
+export const insertIntelActionSchema = createInsertSchema(intel_actions).omit({ 
+  id: true, 
+  created_at: true 
+});
+
 // Types for vendor portfolio
 export type Organization = typeof organizations.$inferSelect;
 export type InsertOrganization = z.infer<typeof insertOrganizationSchema>;
@@ -1147,3 +1235,13 @@ export type ExternalLink = typeof external_links.$inferSelect;
 export type InsertExternalLink = typeof external_links.$inferInsert;
 export type RemoteSessionContact = typeof remote_session_contacts.$inferSelect;
 export type InsertRemoteSessionContact = z.infer<typeof insertRemoteSessionContactSchema>;
+
+// Intel types
+export type IntelFeed = typeof intel_feeds.$inferSelect;
+export type InsertIntelFeed = typeof intel_feeds.$inferInsert;
+export type IntelItem = typeof intel_items.$inferSelect;
+export type InsertIntelItem = typeof intel_items.$inferInsert;
+export type IntelAssetMatch = typeof intel_asset_matches.$inferSelect;
+export type InsertIntelAssetMatch = typeof intel_asset_matches.$inferInsert;
+export type IntelAction = typeof intel_actions.$inferSelect;
+export type InsertIntelAction = typeof intel_actions.$inferInsert;

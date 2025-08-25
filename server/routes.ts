@@ -1888,6 +1888,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const siteId = req.query.site_id as string;
       const range = parseInt(req.query.range as string) || 30;
       
+      // Get threat intelligence data from database
+      const newAdvisoriesCount = await db.select({ count: sql`count(*)` })
+        .from(schema.intel_items)
+        .where(eq(schema.intel_items.status, 'new'));
+      
+      const kevItemsCount = await db.select({ count: sql`count(*)` })
+        .from(schema.intel_items)
+        .where(eq(schema.intel_items.exploited, true));
+      
+      const matchedAssetsCount = await db.select({ count: sql`count(distinct ${schema.intel_asset_matches.asset_id})` })
+        .from(schema.intel_asset_matches);
+      
+      const activeFeedsCount = await db.select({ count: sql`count(*)` })
+        .from(schema.intel_feeds)
+        .where(eq(schema.intel_feeds.enabled, true));
+
       // Mock comprehensive overview data for audit-grade OT KPIs
       const overview = {
         compliance: {
@@ -1916,6 +1932,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
           vulns: { critical: 1, high: 3 },
           certs: { exp30: 2, exp90: 4 },
           patch: { quarter_pct: 0.44 }
+        },
+        threat_intel: {
+          new_advisories: Number(newAdvisoriesCount[0]?.count || 0),
+          kev_items: Number(kevItemsCount[0]?.count || 0),
+          matched_assets: Number(matchedAssetsCount[0]?.count || 0),
+          feeds_active: Number(activeFeedsCount[0]?.count || 0)
         },
         ops: {
           sensors_ok_pct: 0.95,
@@ -3137,6 +3159,472 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error('Failed to import external links:', error);
       res.status(500).json({ error: "Failed to import external links" });
+    }
+  });
+
+  // Threat Intelligence API Endpoints
+
+  // Intel Feeds CRUD
+  app.get("/api/intel/feeds", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const feeds = await db.select().from(schema.intel_feeds).orderBy(schema.intel_feeds.name);
+      res.json(feeds);
+    } catch (error) {
+      console.error('Failed to fetch intel feeds:', error);
+      res.status(500).json({ error: "Failed to fetch intel feeds" });
+    }
+  });
+
+  app.post("/api/intel/feeds", authenticateToken, requireRole(['engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const [feed] = await db.insert(schema.intel_feeds)
+        .values(req.body)
+        .returning();
+
+      await storage.createAuditLog({
+        user_id: req.user?.id || '',
+        action: 'create',
+        table_name: 'intel_feeds',
+        record_id: feed.id,
+        after_data: JSON.stringify(feed)
+      });
+
+      res.status(201).json(feed);
+    } catch (error) {
+      console.error('Failed to create intel feed:', error);
+      res.status(500).json({ error: "Failed to create intel feed" });
+    }
+  });
+
+  app.put("/api/intel/feeds/:id", authenticateToken, requireRole(['engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { id } = req.params;
+      const [beforeData] = await db.select().from(schema.intel_feeds).where(eq(schema.intel_feeds.id, id));
+      
+      const [updatedFeed] = await db.update(schema.intel_feeds)
+        .set(req.body)
+        .where(eq(schema.intel_feeds.id, id))
+        .returning();
+
+      if (!updatedFeed) {
+        return res.status(404).json({ error: "Intel feed not found" });
+      }
+
+      await storage.createAuditLog({
+        user_id: req.user?.id || '',
+        action: 'update',
+        table_name: 'intel_feeds',
+        record_id: id,
+        before_data: JSON.stringify(beforeData),
+        after_data: JSON.stringify(updatedFeed)
+      });
+
+      res.json(updatedFeed);
+    } catch (error) {
+      console.error('Failed to update intel feed:', error);
+      res.status(500).json({ error: "Failed to update intel feed" });
+    }
+  });
+
+  app.delete("/api/intel/feeds/:id", authenticateToken, requireRole(['engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { id } = req.params;
+      const [beforeData] = await db.select().from(schema.intel_feeds).where(eq(schema.intel_feeds.id, id));
+      
+      await db.delete(schema.intel_feeds).where(eq(schema.intel_feeds.id, id));
+
+      await storage.createAuditLog({
+        user_id: req.user?.id || '',
+        action: 'delete',
+        table_name: 'intel_feeds',
+        record_id: id,
+        before_data: JSON.stringify(beforeData)
+      });
+
+      res.status(204).send();
+    } catch (error) {
+      console.error('Failed to delete intel feed:', error);
+      res.status(500).json({ error: "Failed to delete intel feed" });
+    }
+  });
+
+  // Manual feed run
+  app.post("/api/intel/feeds/:id/run", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { id } = req.params;
+      
+      // Mock ingestion - in real implementation would trigger actual feed processing
+      const mockItems = [
+        {
+          feed_id: id,
+          title: "CISA ICS Advisory - Critical Vulnerability in Schneider Electric PLCs",
+          summary: "A critical vulnerability has been discovered in Schneider Electric Modicon PLCs that could allow remote code execution.",
+          severity: "critical",
+          cvss: 9.8,
+          exploited: false,
+          cves: ["CVE-2024-12345"],
+          vendors: ["schneider electric"],
+          products: ["modicon m580", "modicon m340"],
+          ics_tags: ["plc", "industrial control", "schneider"],
+          source_url: "https://www.cisa.gov/news-events/ics-advisories/icsa-24-001-01"
+        }
+      ];
+
+      // Insert mock intel items
+      const insertedItems = [];
+      for (const item of mockItems) {
+        const [inserted] = await db.insert(schema.intel_items)
+          .values(item)
+          .returning();
+        insertedItems.push(inserted);
+      }
+
+      // Update feed last run time
+      await db.update(schema.intel_feeds)
+        .set({ last_run_at: new Date() })
+        .where(eq(schema.intel_feeds.id, id));
+
+      await storage.createAuditLog({
+        user_id: req.user?.id || '',
+        action: 'manual_run',
+        table_name: 'intel_feeds',
+        record_id: id,
+        after_data: JSON.stringify({ items_ingested: insertedItems.length })
+      });
+
+      res.json({ 
+        message: "Feed processing completed", 
+        items_ingested: insertedItems.length,
+        items: insertedItems 
+      });
+    } catch (error) {
+      console.error('Failed to run intel feed:', error);
+      res.status(500).json({ error: "Failed to run intel feed" });
+    }
+  });
+
+  // Intel Items with filtering and pagination
+  app.get("/api/intel/items", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { status, site_id, sev, kev, page = 1, limit = 25 } = req.query;
+      
+      let query = db.select({
+        id: schema.intel_items.id,
+        feed_id: schema.intel_items.feed_id,
+        first_seen: schema.intel_items.first_seen,
+        title: schema.intel_items.title,
+        summary: schema.intel_items.summary,
+        severity: schema.intel_items.severity,
+        cvss: schema.intel_items.cvss,
+        exploited: schema.intel_items.exploited,
+        cves: schema.intel_items.cves,
+        vendors: schema.intel_items.vendors,
+        products: schema.intel_items.products,
+        ics_tags: schema.intel_items.ics_tags,
+        attack_techniques: schema.intel_items.attack_techniques,
+        iocs: schema.intel_items.iocs,
+        source_url: schema.intel_items.source_url,
+        status: schema.intel_items.status,
+        created_at: schema.intel_items.created_at,
+        updated_at: schema.intel_items.updated_at,
+        feed_name: schema.intel_feeds.name
+      })
+      .from(schema.intel_items)
+      .leftJoin(schema.intel_feeds, eq(schema.intel_items.feed_id, schema.intel_feeds.id));
+
+      const conditions = [];
+
+      if (status) conditions.push(eq(schema.intel_items.status, status as string));
+      if (sev) conditions.push(eq(schema.intel_items.severity, sev as string));
+      if (kev === 'true') conditions.push(eq(schema.intel_items.exploited, true));
+
+      if (conditions.length > 0) {
+        query = query.where(and(...conditions));
+      }
+
+      const offset = (Number(page) - 1) * Number(limit);
+      const items = await query
+        .orderBy(desc(schema.intel_items.first_seen))
+        .limit(Number(limit))
+        .offset(offset);
+
+      // Get total count for pagination
+      const totalQuery = db.select({ count: sql`count(*)` }).from(schema.intel_items);
+      if (conditions.length > 0) {
+        totalQuery.where(and(...conditions));
+      }
+      const [{ count }] = await totalQuery;
+
+      res.json({
+        items,
+        pagination: {
+          page: Number(page),
+          limit: Number(limit),
+          total: Number(count),
+          pages: Math.ceil(Number(count) / Number(limit))
+        }
+      });
+    } catch (error) {
+      console.error('Failed to fetch intel items:', error);
+      res.status(500).json({ error: "Failed to fetch intel items" });
+    }
+  });
+
+  // Get intel item details
+  app.get("/api/intel/items/:id", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { id } = req.params;
+      
+      const [item] = await db.select({
+        id: schema.intel_items.id,
+        feed_id: schema.intel_items.feed_id,
+        first_seen: schema.intel_items.first_seen,
+        title: schema.intel_items.title,
+        summary: schema.intel_items.summary,
+        severity: schema.intel_items.severity,
+        cvss: schema.intel_items.cvss,
+        exploited: schema.intel_items.exploited,
+        cves: schema.intel_items.cves,
+        vendors: schema.intel_items.vendors,
+        products: schema.intel_items.products,
+        ics_tags: schema.intel_items.ics_tags,
+        attack_techniques: schema.intel_items.attack_techniques,
+        iocs: schema.intel_items.iocs,
+        source_url: schema.intel_items.source_url,
+        raw: schema.intel_items.raw,
+        status: schema.intel_items.status,
+        created_at: schema.intel_items.created_at,
+        updated_at: schema.intel_items.updated_at,
+        feed_name: schema.intel_feeds.name
+      })
+      .from(schema.intel_items)
+      .leftJoin(schema.intel_feeds, eq(schema.intel_items.feed_id, schema.intel_feeds.id))
+      .where(eq(schema.intel_items.id, id));
+
+      if (!item) {
+        return res.status(404).json({ error: "Intel item not found" });
+      }
+
+      // Get asset matches
+      const matches = await db.select({
+        id: schema.intel_asset_matches.id,
+        asset_id: schema.intel_asset_matches.asset_id,
+        fields: schema.intel_asset_matches.fields,
+        matched_at: schema.intel_asset_matches.matched_at,
+        asset_name: schema.assets.name,
+        asset_vendor: schema.assets.vendor,
+        asset_model: schema.assets.model,
+        site_name: schema.sites.name
+      })
+      .from(schema.intel_asset_matches)
+      .leftJoin(schema.assets, eq(schema.intel_asset_matches.asset_id, schema.assets.id))
+      .leftJoin(schema.sites, eq(schema.assets.site_id, schema.sites.id))
+      .where(eq(schema.intel_asset_matches.item_id, id));
+
+      // Get actions
+      const actions = await db.select()
+        .from(schema.intel_actions)
+        .where(eq(schema.intel_actions.item_id, id))
+        .orderBy(desc(schema.intel_actions.created_at));
+
+      res.json({ ...item, matches, actions });
+    } catch (error) {
+      console.error('Failed to fetch intel item:', error);
+      res.status(500).json({ error: "Failed to fetch intel item" });
+    }
+  });
+
+  // Update intel item status
+  app.patch("/api/intel/items/:id", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { id } = req.params;
+      const { status, notes } = req.body;
+
+      const [beforeData] = await db.select().from(schema.intel_items).where(eq(schema.intel_items.id, id));
+      
+      const [updatedItem] = await db.update(schema.intel_items)
+        .set({ 
+          status,
+          updated_at: new Date()
+        })
+        .where(eq(schema.intel_items.id, id))
+        .returning();
+
+      await storage.createAuditLog({
+        user_id: req.user?.id || '',
+        action: 'update',
+        table_name: 'intel_items',
+        record_id: id,
+        before_data: JSON.stringify(beforeData),
+        after_data: JSON.stringify(updatedItem)
+      });
+
+      res.json(updatedItem);
+    } catch (error) {
+      console.error('Failed to update intel item:', error);
+      res.status(500).json({ error: "Failed to update intel item" });
+    }
+  });
+
+  // Recompute asset matches
+  app.post("/api/intel/recompute-matches", authenticateToken, requireRole(['engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      // Get all assets
+      const assets = await db.select().from(schema.assets);
+      
+      // Get all intel items that are new or triaged
+      const items = await db.select()
+        .from(schema.intel_items)
+        .where(or(
+          eq(schema.intel_items.status, 'new'),
+          eq(schema.intel_items.status, 'triaged')
+        ));
+
+      let matchesCreated = 0;
+
+      // Clear existing matches for recomputation
+      await db.delete(schema.intel_asset_matches);
+
+      // Recompute matches
+      for (const item of items) {
+        for (const asset of assets) {
+          const matchFields: any = {};
+          let hasMatch = false;
+
+          // Vendor matching
+          if (item.vendors && asset.vendor) {
+            const itemVendors = Array.isArray(item.vendors) ? item.vendors : [];
+            if (itemVendors.some((v: string) => 
+              asset.vendor?.toLowerCase().includes(v.toLowerCase()) ||
+              v.toLowerCase().includes(asset.vendor?.toLowerCase() || '')
+            )) {
+              matchFields.vendor = true;
+              hasMatch = true;
+            }
+          }
+
+          // Product/Model matching
+          if (item.products && asset.model) {
+            const itemProducts = Array.isArray(item.products) ? item.products : [];
+            if (itemProducts.some((p: string) => 
+              asset.model?.toLowerCase().includes(p.toLowerCase()) ||
+              p.toLowerCase().includes(asset.model?.toLowerCase() || '')
+            )) {
+              matchFields.product = true;
+              hasMatch = true;
+            }
+          }
+
+          if (hasMatch) {
+            await db.insert(schema.intel_asset_matches)
+              .values({
+                item_id: item.id,
+                asset_id: asset.id,
+                fields: matchFields
+              });
+            matchesCreated++;
+          }
+        }
+      }
+
+      await storage.createAuditLog({
+        user_id: req.user?.id || '',
+        action: 'recompute_matches',
+        table_name: 'intel_asset_matches',
+        record_id: 'bulk',
+        after_data: JSON.stringify({ matches_created: matchesCreated })
+      });
+
+      res.json({ 
+        message: "Asset matches recomputed successfully",
+        matches_created: matchesCreated 
+      });
+    } catch (error) {
+      console.error('Failed to recompute matches:', error);
+      res.status(500).json({ error: "Failed to recompute matches" });
+    }
+  });
+
+  // Create action from intel item
+  app.post("/api/intel/items/:id/actions", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { id: item_id } = req.params;
+      const { action_type, notes } = req.body;
+
+      let ref_id = null;
+
+      // Execute the action based on type
+      switch (action_type) {
+        case 'create_vuln':
+          // Get intel item details
+          const [intelItem] = await db.select().from(schema.intel_items).where(eq(schema.intel_items.id, item_id));
+          if (intelItem) {
+            const [vuln] = await db.insert(schema.vulnerabilities)
+              .values({
+                title: intelItem.title,
+                description: intelItem.summary || intelItem.title,
+                severity: intelItem.severity,
+                cvss_score: intelItem.cvss,
+                cve_id: Array.isArray(intelItem.cves) && intelItem.cves.length > 0 ? intelItem.cves[0] : null,
+                status: 'open',
+                source: 'threat_intelligence'
+              })
+              .returning();
+            ref_id = vuln.id;
+          }
+          break;
+
+        case 'open_incident':
+          const [incident] = await db.insert(schema.incidents)
+            .values({
+              title: `Threat Intelligence Alert: ${req.body.title || 'Security Advisory'}`,
+              description: req.body.description || notes,
+              severity: req.body.severity || 'medium',
+              status: 'open',
+              source: 'threat_intelligence'
+            })
+            .returning();
+          ref_id = incident.id;
+          break;
+
+        case 'open_risk':
+          const [risk] = await db.insert(schema.risks)
+            .values({
+              title: `Intel Risk: ${req.body.title || 'Threat Intelligence Risk'}`,
+              description: req.body.description || notes,
+              impact: req.body.impact || 'medium',
+              likelihood: req.body.likelihood || 'medium',
+              status: 'open',
+              source: 'threat_intelligence'
+            })
+            .returning();
+          ref_id = risk.id;
+          break;
+      }
+
+      // Create intel action record
+      const [action] = await db.insert(schema.intel_actions)
+        .values({
+          item_id,
+          action_type,
+          ref_id,
+          status: ref_id ? 'done' : 'error',
+          notes
+        })
+        .returning();
+
+      await storage.createAuditLog({
+        user_id: req.user?.id || '',
+        action: 'create_intel_action',
+        table_name: 'intel_actions',
+        record_id: action.id,
+        after_data: JSON.stringify(action)
+      });
+
+      res.status(201).json(action);
+    } catch (error) {
+      console.error('Failed to create intel action:', error);
+      res.status(500).json({ error: "Failed to create intel action" });
     }
   });
 

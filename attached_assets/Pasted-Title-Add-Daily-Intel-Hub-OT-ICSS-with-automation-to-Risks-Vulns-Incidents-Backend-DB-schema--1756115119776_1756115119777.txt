@@ -1,0 +1,99 @@
+Title: Add Daily Intel Hub (OT/ICSS) with automation to Risks, Vulns, Incidents
+
+Backend (DB schema)
+
+intel_feeds(id, name, type, method, url, auth_json, enabled, schedule_cron, last_run_at)
+
+intel_items(id, feed_id, first_seen, title, summary, severity, cvss, exploited bool, cves jsonb, vendors jsonb, products jsonb, ics_tags jsonb, attack_techniques jsonb, iocs jsonb, source_url, raw jsonb, status enum('new','triaged','closed'))
+
+intel_asset_matches(id, item_id, asset_id, fields jsonb, matched_at)
+
+intel_actions(id, item_id, action_type enum('create_vuln','open_incident','open_risk','start_patch'), ref_id uuid, status enum('queued','done','error'), notes)
+
+Indexes on cves, vendors, status, first_seen.
+
+Ingestion
+
+Adapters: rss, http-json, taxii, email (start with RSS/HTTP JSON)
+
+Normalizers for: CISA ICS, NVD CVEs, vendor advisories, KEV, Darktrace breaches (internal)
+
+Scheduler: run at 06:00 UTC daily; manual run endpoint too.
+
+Endpoints:
+
+POST /api/intel/feeds (CRUD), POST /api/intel/feeds/:id/run
+
+GET /api/intel/items?status=&site_id=&sev=&kev= (paged)
+
+POST /api/intel/recompute-matches (re-match after asset changes)
+
+Matching rules (initial)
+
+If item.vendors ∩ asset.vendor OR item.products ∩ asset.model → match
+
+CVE products → CPE contains vendor/model
+
+ATT&CK techniques → link to Policies for visibility
+
+Automations
+
+KEV + matched asset ⇒ open_incident (P1), create containment checklist and temporary mitigations (network allowlist tighten, USB gateway block, etc.)
+
+CVE matched ⇒ create_vuln + attach item; auto-create Patch Campaign if patch exists
+
+Vendor fraud signals (keywords: “bank details”, “urgent payment”, domain look-alike) ⇒ open_risk + flag Supplier and Access Review
+
+All actions write to audit log and drop source PDF to Evidence Vault
+
+UI
+
+New menu: Threat Advisories (under Add-ons)
+
+Tabs: Inbox, Matched to Assets, KEV, Rules
+
+Bulk triage; link buttons: “Create Vulnerability”, “Create Patch Campaign”, “Open Incident”
+
+In Overview add tiles:
+
+“New advisories 24h / 7d”
+
+“KEV impacting our assets”
+
+“Vendor fraud flags (7d)”
+
+In Vulnerabilities show “Created from Intel” badge and link back to the intel item.
+
+Integration starters (no keys needed to begin)
+
+CISA ICS advisories (RSS/JSON)
+
+NVD daily CVE JSON (filter vendor list)
+
+CISA KEV JSON
+
+Darktrace breaches API (you already have the connector)
+
+Acceptance
+
+Daily job loads items; you can see them in Threat Advisories → Inbox.
+
+At least one advisory with your vendors auto-matches an asset.
+
+Clicking “Create Vulnerability” or “Open Incident” pre-fills fields and attaches the source intel.
+
+KEV item against a monitored asset triggers an Incident automatically.
+
+Evidence Vault stores advisory PDFs with hash-chain.
+
+Operational run-book (short and usable)
+
+Daily 09:00 — Intel triage (Analyst)
+
+Review Inbox, promote matches, assign owners, set due dates
+
+Weekly (CAB) — Patch board reviews intel-driven vulns & campaigns
+
+Monthly — Review fraud flags & supplier controls; update allowlists/policies
+
+Quarterly — Test ingest + restore of intel data (backup drill evidence)
