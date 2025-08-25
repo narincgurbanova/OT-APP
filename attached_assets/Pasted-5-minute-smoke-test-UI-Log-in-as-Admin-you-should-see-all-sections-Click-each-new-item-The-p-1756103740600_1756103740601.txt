@@ -1,0 +1,146 @@
+5-minute smoke test (UI)
+
+Log in as Admin → you should see all sections.
+
+Click each new item. The page should render (stub or full) with a heading—no 404s:
+
+Operations: Site & Sensor Health, Jobs & Backups, Report Scheduler, PMS
+
+Assurance: Config & Firmware, Certificates & Keys, Audit Seals
+
+Access: Remote Access, Access Review
+
+Visibility: Baseline & Drift, Topology Map
+
+Detection & Response: NDR (Darktrace)
+
+Admin: Integrations, Darktrace Connector, Users & Roles, Settings
+
+Deep-link refresh: copy the URL for /ndr/darktrace, refresh the browser → page still loads (SPA fallback OK).
+
+Badges visible: Vulnerabilities, Events, Incidents (numbers), Backups/Audit Seals/Certificates/PMS/NDR (status or numbers).
+
+RBAC sanity (who sees what)
+
+Log in with each role and compare what’s shown in the sidebar:
+
+Viewer: Overview, Frameworks & Controls, Evidence, Exceptions, Risk, Assets, Vulns, Segmentation, Events, Incidents, Suppliers, Reports, Training, (Scorecard if enabled).
+Hidden: Operations, Assurance, Access, Integrations, Users, Settings.
+
+Analyst: Viewer + PMS, NDR (Darktrace). Hidden: Backups, Certificates, Config/Firmware, Remote Sessions, Access Review, Integrations, Users, Settings.
+
+Engineer: Analyst + Backups, Certificates, Config/Firmware, Remote Sessions, Patch Campaigns. Hidden: Integrations, Users, Settings.
+
+Admin: Everything.
+
+💡 Direct URL guard: even if a user types /integrations, they should get 403 (not content). Check Network tab.
+
+Badge update checks (quick actions)
+
+Open DevTools → Network and watch calls to /api/nav/badges.
+
+Vulnerabilities: Resolve one High/Critical → badge should decrement on next fetch.
+
+Events: POST the sample flows (same one we used earlier) → Events badge increments.
+
+Incidents: Create a new incident or “Promote to Incident” from NDR → Incidents badge increments.
+
+Backups: Trigger manual backup success/fail → badge or status pill flips (✔/✖ or ok/warn/fail).
+
+PMS: Mark one due task as finished → PMS overdue badge decrements.
+
+Certificates: Add a dummy cert expiring in ≤30 days → Certificates badge increments.
+
+API spot-checks (copy/paste)
+
+Set a token first (Admin account):
+
+TOKEN=$(curl -s https://<host>/api/auth/login \
+ -H "Content-Type: application/json" \
+ -d '{"email":"admin@local","password":"Admin!123"}' | jq -r .access_token)
+
+
+1) Sidebar badges
+
+curl -s https://<host>/api/nav/badges \
+ -H "Authorization: Bearer $TOKEN" | jq
+
+
+Expected: entries for /vulnerabilities, /events, /incidents, /backups, /audit/seals, /certificates, /pms, /ndr/darktrace.
+
+2) Events kick (policy hits)
+
+curl -s -X POST https://<host>/api/ingest/flows \
+ -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+ --data-binary @flows_sample.json | jq
+
+
+Then hit /api/nav/badges again → Events count increases.
+
+3) Darktrace webhook (ops page + badge)
+Replace <secret> with your configured secret.
+
+curl -s -X POST https://<host>/api/integrations/darktrace/webhook \
+ -H "X-Webhook-Secret: <secret>" -H "Content-Type: application/json" \
+ -d '{
+  "appliance":"DT-Serpentina",
+  "model_name":"Anomalous SMB to DMZ",
+  "severity":"High",
+  "score": 0.86,
+  "asset_ip":"10.12.3.99",
+  "occurred_at":"2025-08-24T18:05:00Z",
+  "external_url":"https://darktrace.example/breach/123",
+  "raw": {"id":"DT-123","summary":"..."}
+ }'
+
+
+Now /ndr/darktrace shows the breach, and its badge increments.
+
+4) RBAC leak check (use Viewer token):
+
+VTOKEN=$(curl -s https://<host>/api/auth/login \
+ -H "Content-Type: application/json" \
+ -d '{"email":"viewer@local","password":"Viewer!123"}' | jq -r .access_token)
+
+curl -i https://<host>/api/integrations -H "Authorization: Bearer $VTOKEN"
+
+
+Expected: 403 (not 200 with data, not HTML).
+
+Visual / content checks per new section
+
+Site & Sensor Health: shows sensors, last heartbeat, ingest queue age, disk headroom, last KPI/backup run.
+
+Jobs & Backups: last backup timestamp, 30-day success %, manual Restore Test button.
+
+Report Scheduler: list of schedules, next run, last success, “Run now”.
+
+PMS: calendar/list, “Run Now”, “Attach Evidence”, “Finish PASS/FAIL”.
+
+Config & Firmware: list baselines, diffs; firmware hash coverage %.
+
+Certificates: expiring ≤30/≤90 day counts; add/import certs.
+
+Audit Seals: list daily digests; chain verify status.
+
+Remote Access: sessions last 30 days; after-hours flag; evidence link.
+
+Access Review: cycles, decisions, export.
+
+Baseline & Drift: violations grouped by conduit; accepted vs remediated.
+
+Topology Map: zones/conduits with allowlists and SL-T heat.
+
+NDR (Darktrace): breaches table with “Promote to Incident”.
+
+Integrations → Darktrace Connector: API URL/tokens, appliance→site map, webhook secret, “Test Pull” & “Send Test Webhook”.
+
+If anything fails, tell Replit exactly this
+
+404 on a new page → “Add route + stub for <route> and ensure server SPA fallback returns index.html for non-/api routes.”
+
+Badge not changing → “/api/nav/badges should recompute after state change X; add invalidation on <endpoint> and refetch on page focus.”
+
+RBAC leak → “Endpoint <path> must return 403 for roles <Viewer/Analyst>; make sure sidebar hides the item AND the API enforces RBAC.”
+
+Darktrace webhook ignored → “Verify X-Webhook-Secret check, appliance→site mapping, and upsert into darktrace_breaches.”

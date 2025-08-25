@@ -120,7 +120,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Get events count (last 24h)
       const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
       const allEvents = await storage.listEvents(undefined, 1000);
-      const recentEvents = allEvents.filter(e => e.occurred_at && e.occurred_at > yesterday);
+      const recentEvents = allEvents.filter(e => e.created_at && e.created_at > yesterday);
       if (recentEvents.length > 0) {
         badges.push({ path: "/events", count: recentEvents.length });
       }
@@ -904,8 +904,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         description: description || `Incident promoted from Darktrace breach ${id}`,
         severity: 'high',
         status: 'open',
-        assignee: req.user!.username,
-        source: 'darktrace'
+        assigned_to: req.user!.username,
+        reported_by: req.user!.username
       });
       
       res.json(incident);
