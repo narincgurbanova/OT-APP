@@ -788,6 +788,20 @@ export const spares = pgTable("spares", {
   created_at: timestamp("created_at").notNull().default(sql`now()`)
 });
 
+// External Links (Darktrace consoles, etc.)
+export const external_links = pgTable("external_links", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  site_id: varchar("site_id").references(() => sites.id, { onDelete: "set null" }),
+  label: text("label").notNull(),
+  category: text("category").notNull(),
+  url: text("url").notNull(),
+  ip_cidr: text("ip_cidr"),
+  notes: text("notes"),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+}, (table) => ({
+  site_idx: index("ix_external_links_site").on(table.site_id),
+}));
+
 // Note: Add drawing_id column to existing zones and conduits tables via migration
 // This will be handled in the database schema update
 
@@ -1129,5 +1143,7 @@ export type Contact = typeof contacts.$inferSelect;
 export type InsertContact = z.infer<typeof insertContactSchema>;
 export type ContactAssignment = typeof contact_assignments.$inferSelect;
 export type InsertContactAssignment = z.infer<typeof insertContactAssignmentSchema>;
+export type ExternalLink = typeof external_links.$inferSelect;
+export type InsertExternalLink = typeof external_links.$inferInsert;
 export type RemoteSessionContact = typeof remote_session_contacts.$inferSelect;
 export type InsertRemoteSessionContact = z.infer<typeof insertRemoteSessionContactSchema>;

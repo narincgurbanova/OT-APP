@@ -13,7 +13,7 @@ import fs from "fs/promises";
 import path from "path";
 import { handleMetrics } from "./metrics";
 import * as schema from "../shared/schema";
-import { eq, sql } from "drizzle-orm";
+import { eq, sql, and, isNull, ilike } from "drizzle-orm";
 
 // Configure multer for file uploads
 const upload = multer({
@@ -2924,6 +2924,203 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Failed to fetch navigation badges:", error);
       res.status(500).json({ error: "Failed to fetch badges" });
+    }
+  });
+
+  // External Links endpoints
+  app.get("/api/links", authenticateToken, requireRole(['viewer', 'analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { site_id, category } = req.query;
+      
+      let query = db
+        .select({
+          id: schema.external_links.id,
+          label: schema.external_links.label,
+          category: schema.external_links.category,
+          url: schema.external_links.url,
+          ip_cidr: schema.external_links.ip_cidr,
+          notes: schema.external_links.notes,
+          site_name: schema.sites.name
+        })
+        .from(schema.external_links)
+        .leftJoin(schema.sites, eq(schema.external_links.site_id, schema.sites.id));
+
+      // Apply filters
+      if (site_id && site_id !== 'all') {
+        query = query.where(eq(schema.external_links.site_id, site_id.toString()));
+      }
+      if (category) {
+        query = query.where(eq(schema.external_links.category, category.toString()));
+      }
+
+      const links = await query.orderBy(schema.external_links.label);
+      res.json(links);
+    } catch (error) {
+      console.error('Failed to fetch external links:', error);
+      res.status(500).json({ error: "Failed to fetch external links" });
+    }
+  });
+
+  app.post("/api/links", authenticateToken, requireRole(['engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { site, label, category, url, ip_cidr, notes } = req.body;
+
+      // Resolve site name to site_id
+      let site_id = null;
+      if (site) {
+        const siteRecord = await db
+          .select({ id: schema.sites.id })
+          .from(schema.sites)
+          .where(ilike(schema.sites.name, site))
+          .limit(1);
+        
+        if (siteRecord.length > 0) {
+          site_id = siteRecord[0].id;
+        } else {
+          // Create site if not found
+          const newSite = await db
+            .insert(schema.sites)
+            .values({
+              name: site,
+              slug: site.toLowerCase().replace(/\s+/g, '-'),
+              location: site
+            })
+            .returning({ id: schema.sites.id });
+          site_id = newSite[0].id;
+        }
+      }
+
+      const newLink = await db
+        .insert(schema.external_links)
+        .values({
+          site_id,
+          label,
+          category,
+          url,
+          ip_cidr,
+          notes
+        })
+        .returning();
+
+      await storage.createAuditLog({
+        user_id: req.user?.id || '',
+        action: 'create',
+        table_name: 'external_links',
+        record_id: newLink[0].id,
+        after_data: JSON.stringify(newLink[0])
+      });
+
+      res.status(201).json(newLink[0]);
+    } catch (error) {
+      console.error('Failed to create external link:', error);
+      res.status(500).json({ error: "Failed to create external link" });
+    }
+  });
+
+  app.post("/api/links/import", authenticateToken, requireRole(['engineer', 'admin']), upload.single('file'), async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No file uploaded" });
+      }
+
+      const csvText = req.file.buffer.toString('utf-8');
+      const lines = csvText.split('\n').filter(line => line.trim());
+      
+      if (lines.length < 2) {
+        return res.status(400).json({ error: "CSV file must have header and at least one data row" });
+      }
+
+      const headers = lines[0].split(',').map(h => h.trim().replace(/"/g, ''));
+      const results = { inserted: 0, updated: 0, skipped: 0, errors: [] };
+
+      for (let i = 1; i < lines.length; i++) {
+        try {
+          const values = lines[i].split(',').map(v => v.trim().replace(/"/g, ''));
+          const row: any = {};
+          headers.forEach((header, idx) => {
+            row[header] = values[idx] || '';
+          });
+
+          // Resolve site name to site_id
+          let site_id = null;
+          if (row.site) {
+            const siteRecord = await db
+              .select({ id: schema.sites.id })
+              .from(schema.sites)
+              .where(ilike(schema.sites.name, row.site))
+              .limit(1);
+            
+            if (siteRecord.length > 0) {
+              site_id = siteRecord[0].id;
+            } else {
+              // Create site if not found
+              const newSite = await db
+                .insert(schema.sites)
+                .values({
+                  name: row.site,
+                  slug: row.site.toLowerCase().replace(/\s+/g, '-'),
+                  location: row.site
+                })
+                .returning({ id: schema.sites.id });
+              site_id = newSite[0].id;
+            }
+          }
+
+          // Check for duplicate (site_id, label)
+          const existing = await db
+            .select({ id: schema.external_links.id })
+            .from(schema.external_links)
+            .where(and(
+              site_id ? eq(schema.external_links.site_id, site_id) : isNull(schema.external_links.site_id),
+              eq(schema.external_links.label, row.label)
+            ))
+            .limit(1);
+
+          if (existing.length > 0) {
+            // Update existing
+            await db
+              .update(schema.external_links)
+              .set({
+                category: row.category,
+                url: row.url,
+                ip_cidr: row.ip_cidr || null,
+                notes: row.notes || null
+              })
+              .where(eq(schema.external_links.id, existing[0].id));
+            results.updated++;
+          } else {
+            // Insert new
+            await db
+              .insert(schema.external_links)
+              .values({
+                site_id,
+                label: row.label,
+                category: row.category,
+                url: row.url,
+                ip_cidr: row.ip_cidr || null,
+                notes: row.notes || null
+              });
+            results.inserted++;
+          }
+
+        } catch (rowError: any) {
+          results.errors.push(`Row ${i}: ${rowError.message}`);
+          results.skipped++;
+        }
+      }
+
+      await storage.createAuditLog({
+        user_id: req.user?.id || '',
+        action: 'import',
+        table_name: 'external_links',
+        record_id: 'bulk',
+        after_data: JSON.stringify(results)
+      });
+
+      res.json(results);
+    } catch (error) {
+      console.error('Failed to import external links:', error);
+      res.status(500).json({ error: "Failed to import external links" });
     }
   });
 

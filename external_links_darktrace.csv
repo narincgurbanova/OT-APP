@@ -1,0 +1,5 @@
+label,site,category,url,ip_cidr,notes
+dt-10944-23,Jade Offshore Facility,NDR,https://10.198.28.60,10.198.28.60/26,Darktrace appliance - Jade
+dt-10944-25,Serpentina FPSO,NDR,https://10.198.23.50,10.198.23.50/26,Darktrace appliance - Serpentina
+dt-10944-22,Abayak,NDR,https://10.198.1.180,10.198.1.180/26,Darktrace appliance - Abayak (add site if not present)
+dt-10944-24,Malabo,NDR,https://10.198.112.250,10.198.112.250/26,Darktrace appliance - Malabo (add site if not present)

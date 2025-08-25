@@ -1,0 +1,82 @@
+Goal
+Add a small “External Links” capability and surface your Darktrace consoles as quick links by site.
+
+1) Minimal schema
+CREATE TABLE IF NOT EXISTS external_links (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  site_id uuid REFERENCES sites(id) ON DELETE SET NULL,
+  label text NOT NULL,                 -- e.g., dt-10944-23
+  category text NOT NULL,              -- e.g., 'NDR'
+  url text NOT NULL,                   -- e.g., https://10.198.28.60
+  ip_cidr text,                        -- e.g., 10.198.28.60/26
+  notes text,
+  created_at timestamptz DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_external_links_site ON external_links(site_id);
+
+
+If Abayak and Malabo are not in sites, please add them or allow site_id to be NULL and show them under “All Sites”.
+
+2) Endpoints
+GET  /api/links?site_id=<uuid|all>&category=NDR
+POST /api/links  (Admin/Engineer)          { site, label, category, url, ip_cidr?, notes? }
+POST /api/links/import (CSV, field name=file)
+
+
+GET returns: { id, label, site_name, category, url, ip_cidr, notes }
+
+On POST/import, if site is a name, resolve to sites.id (case-insensitive); if not found and allowed, create the site.
+
+3) UI
+
+NDR (Darktrace) → Sensors: add a table sourced from /api/links?category=NDR.
+
+Row action: Open Console → window.open(url, '_blank', 'noopener,noreferrer')
+
+Site & Sensor Health: add a “Darktrace” item with the same button.
+
+Overview: small “Quick Links” card (first 4 links for the selected site).
+
+4) Acceptance
+
+The four Darktrace devices appear with the right site/titles/IPs.
+
+Clicking Open Console opens the Darktrace UI in a new tab.
+
+CSV import succeeds and de-duplicates by (site_id,label).
+
+Ready-to-import CSV (your four appliances)
+
+Download: external_links_darktrace.csv
+
+Columns: label,site,category,url,ip_cidr,notes
+
+Example rows inside:
+
+dt-10944-23,Jade Offshore Facility,NDR,https://10.198.28.60,10.198.28.60/26,Darktrace appliance - Jade
+dt-10944-25,Serpentina FPSO,NDR,https://10.198.23.50,10.198.23.50/26,Darktrace appliance - Serpentina
+dt-10944-22,Abayak,NDR,https://10.198.1.180,10.198.1.180/26,Darktrace appliance - Abayak (add site if not present)
+dt-10944-24,Malabo,NDR,https://10.198.112.250,10.198.112.250/26,Darktrace appliance - Malabo (add site if not present)
+
+
+If Abayak/Malabo aren’t defined as sites yet, either (a) add them to Sites, or (b) import with site = All Sites until the sites exist.
+
+Quick one-off (works even before CSV import)
+
+If the API exists, you can add one link immediately:
+
+TOKEN=$(curl -s https://<HOST>/api/auth/login \
+ -H "Content-Type: application/json" \
+ -d '{"email":"admin@local","password":"Admin!123"}' | jq -r .access_token)
+
+curl -s -X POST https://<HOST>/api/links \
+ -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+ -d '{"site":"Jade Offshore Facility","label":"dt-10944-23","category":"NDR","url":"https://10.198.28.60","ip_cidr":"10.198.28.60/26","notes":"Darktrace appliance - Jade"}'
+
+Notes
+
+Because these are 10.x private IPs, the cloud-hosted app can’t reach them; opening in a new browser tab on your machine is perfect (works when you’re on VPN/site network).
+
+If the Darktrace web UI requires https, keep the https:// prefix (recommended).
+
+You can later add more external tools (SIEM, firewalls, PLC HMIs) by reusing the same External Links feature with different categories.

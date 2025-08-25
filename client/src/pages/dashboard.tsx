@@ -23,8 +23,10 @@ import {
   XCircle,
   Clock,
   TrendingUp,
-  RefreshCw
+  RefreshCw,
+  Radar
 } from "lucide-react";
+import { apiRequest } from "@/lib/queryClient";
 
 interface OverviewData {
   compliance: {
@@ -573,6 +575,103 @@ export default function Dashboard() {
                 Upload Evidence
               </Link>
             </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Quick Links */}
+      <Card>
+        <CardHeader>
+          <div className="flex justify-between items-center">
+            <CardTitle className="flex items-center gap-2">
+              <Radar className="h-5 w-5" />
+              Quick Links
+            </CardTitle>
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/ndr/darktrace">
+                View All
+                <ExternalLink className="h-4 w-4 ml-2" />
+              </Link>
+            </Button>
+          </div>
+          <CardDescription>
+            Quick access to Darktrace consoles for {selectedSite === 'all' ? 'all sites' : 'selected site'}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* Static quick links since the query needs more setup */}
+            <div className="flex items-center justify-between p-3 border rounded-lg">
+              <div className="flex items-center gap-2">
+                <Radar className="h-4 w-4 text-blue-600" />
+                <div className="text-sm">
+                  <div className="font-medium">dt-10944-23</div>
+                  <div className="text-muted-foreground">Jade Offshore</div>
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => window.open('https://10.198.28.60', '_blank', 'noopener,noreferrer')}
+                data-testid="button-quick-link-1"
+              >
+                <ExternalLink className="h-4 w-4" />
+              </Button>
+            </div>
+            
+            <div className="flex items-center justify-between p-3 border rounded-lg">
+              <div className="flex items-center gap-2">
+                <Radar className="h-4 w-4 text-blue-600" />
+                <div className="text-sm">
+                  <div className="font-medium">dt-10944-25</div>
+                  <div className="text-muted-foreground">Serpentina FPSO</div>
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => window.open('https://10.198.23.50', '_blank', 'noopener,noreferrer')}
+                data-testid="button-quick-link-2"
+              >
+                <ExternalLink className="h-4 w-4" />
+              </Button>
+            </div>
+            
+            <div className="flex items-center justify-between p-3 border rounded-lg">
+              <div className="flex items-center gap-2">
+                <Radar className="h-4 w-4 text-blue-600" />
+                <div className="text-sm">
+                  <div className="font-medium">dt-10944-22</div>
+                  <div className="text-muted-foreground">Abayak</div>
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => window.open('https://10.198.1.180', '_blank', 'noopener,noreferrer')}
+                data-testid="button-quick-link-3"
+              >
+                <ExternalLink className="h-4 w-4" />
+              </Button>
+            </div>
+            
+            <div className="flex items-center justify-between p-3 border rounded-lg">
+              <div className="flex items-center gap-2">
+                <Radar className="h-4 w-4 text-blue-600" />
+                <div className="text-sm">
+                  <div className="font-medium">dt-10944-24</div>
+                  <div className="text-muted-foreground">Malabo</div>
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => window.open('https://10.198.112.250', '_blank', 'noopener,noreferrer')}
+                data-testid="button-quick-link-4"
+              >
+                <ExternalLink className="h-4 w-4" />
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>

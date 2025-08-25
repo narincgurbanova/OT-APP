@@ -24,6 +24,8 @@ import ExternalConnections from "@/pages/ExternalConnections";
 import Licensing from "@/pages/Licensing";
 import Spares from "@/pages/Spares";
 import Contacts from "@/pages/Contacts";
+import NDRDarktrace from "@/pages/NDRDarktrace";
+import Health from "@/pages/Health";
 import Sidebar from "@/components/sidebar";
 import Header from "@/components/header";
 
@@ -134,7 +136,7 @@ function Router() {
       {/* Operations */}
       <Route path="/health">
         <ProtectedRoute>
-          <Stub title="Site & Sensor Health" />
+          <Health />
         </ProtectedRoute>
       </Route>
       <Route path="/backups">
@@ -193,7 +195,7 @@ function Router() {
       {/* Detection & Response */}
       <Route path="/ndr/darktrace">
         <ProtectedRoute>
-          <Stub title="NDR (Darktrace)" />
+          <NDRDarktrace />
         </ProtectedRoute>
       </Route>
       {/* Compliance */}
