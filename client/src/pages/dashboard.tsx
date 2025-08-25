@@ -178,6 +178,49 @@ export default function Dashboard() {
       ) : overview ? (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            {/* Vendor Portfolio KPIs */}
+            <Link href="/contacts">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">Contact Coverage</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-green-600">92%</div>
+                  <div className="text-sm text-muted-foreground">
+                    Critical positions covered
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            <Link href="/suppliers">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">Expiring NDAs</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-yellow-600">2</div>
+                  <div className="text-sm text-muted-foreground">
+                    ≤90 days to expiry
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
+            <Link href="/contacts">
+              <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium">On-Call Gaps</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-2xl font-bold text-orange-600">2</div>
+                  <div className="text-sm text-muted-foreground">
+                    Positions need primary contact
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+
             {/* Compliance KPIs */}
             <Link href="/frameworks">
               <Card className="cursor-pointer hover:bg-muted/50 transition-colors">

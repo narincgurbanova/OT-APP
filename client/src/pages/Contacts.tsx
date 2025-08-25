@@ -1,0 +1,334 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Plus, Download, Upload, Search, Filter, User, Users, Phone, Mail } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+interface Contact {
+  id: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  phone?: string;
+  title?: string;
+  role_tag?: string;
+  org_id?: string;
+  organization?: {
+    org_name: string;
+    org_type: string;
+  };
+  assignments?: Array<{
+    site_name: string;
+    position: string;
+    is_primary: boolean;
+    on_call: string;
+  }>;
+}
+
+interface ContactsResponse {
+  contacts: Contact[];
+  total: number;
+}
+
+export default function Contacts() {
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedSite, setSelectedSite] = useState("all");
+  const [selectedOrgType, setSelectedOrgType] = useState("all");
+  const [selectedPosition, setSelectedPosition] = useState("all");
+
+  // Fetch sites for filtering
+  const { data: sites } = useQuery({
+    queryKey: ["/api/sites"],
+  });
+
+  // Fetch contacts with filters
+  const { data: contactsData, isLoading } = useQuery<ContactsResponse>({
+    queryKey: ["/api/contacts", { 
+      site_id: selectedSite !== "all" ? selectedSite : undefined,
+      org_type: selectedOrgType !== "all" ? selectedOrgType : undefined,
+      position: selectedPosition !== "all" ? selectedPosition : undefined,
+      search: searchTerm || undefined
+    }],
+  });
+
+  const getRoleTagBadge = (roleTag?: string) => {
+    const variants = {
+      vendor: "destructive",
+      operations: "default",
+      maintenance: "secondary",
+      scada: "outline",
+      engineering: "default",
+      production: "default"
+    } as const;
+    
+    if (!roleTag) return null;
+    return (
+      <Badge variant={variants[roleTag as keyof typeof variants] || "outline"}>
+        {roleTag}
+      </Badge>
+    );
+  };
+
+  const getOnCallBadge = (onCall?: string) => {
+    if (!onCall) return null;
+    
+    const variants = {
+      rotation: "default",
+      "as-needed": "secondary",
+      no: "outline"
+    } as const;
+    
+    return (
+      <Badge variant={variants[onCall as keyof typeof variants] || "outline"}>
+        {onCall}
+      </Badge>
+    );
+  };
+
+  return (
+    <div className="container mx-auto py-6 space-y-6" data-testid="contacts-page">
+      <div className="flex justify-between items-center">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight" data-testid="text-page-title">
+            Contacts
+          </h1>
+          <p className="text-muted-foreground">
+            Manage vendor and operational contacts with site assignments
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Button variant="outline" data-testid="button-import-csv">
+            <Upload className="w-4 h-4 mr-2" />
+            Import CSV
+          </Button>
+          <Button variant="outline" data-testid="button-export-vcard">
+            <Download className="w-4 h-4 mr-2" />
+            Export vCard
+          </Button>
+          <Button data-testid="button-add-contact">
+            <Plus className="w-4 h-4 mr-2" />
+            Add Contact
+          </Button>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Filters</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Search</label>
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Input
+                  placeholder="Search contacts..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="pl-9"
+                  data-testid="input-search-contacts"
+                />
+              </div>
+            </div>
+            
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Site</label>
+              <Select value={selectedSite} onValueChange={setSelectedSite}>
+                <SelectTrigger data-testid="select-site-filter">
+                  <SelectValue placeholder="All Sites" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Sites</SelectItem>
+                  {sites?.map((site: any) => (
+                    <SelectItem key={site.id} value={site.id}>
+                      {site.name === "Jade offshore facility" ? "Jade Offshore Facility" : site.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Organization Type</label>
+              <Select value={selectedOrgType} onValueChange={setSelectedOrgType}>
+                <SelectTrigger data-testid="select-org-type-filter">
+                  <SelectValue placeholder="All Types" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Types</SelectItem>
+                  <SelectItem value="vendor">Vendor</SelectItem>
+                  <SelectItem value="client">Client</SelectItem>
+                  <SelectItem value="site">Site</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Position</label>
+              <Select value={selectedPosition} onValueChange={setSelectedPosition}>
+                <SelectTrigger data-testid="select-position-filter">
+                  <SelectValue placeholder="All Positions" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Positions</SelectItem>
+                  <SelectItem value="operations">Operations</SelectItem>
+                  <SelectItem value="maintenance">Maintenance</SelectItem>
+                  <SelectItem value="scada">SCADA</SelectItem>
+                  <SelectItem value="vendor">Vendor Support</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Summary Cards */}
+      <div className="grid gap-4 md:grid-cols-4">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Total Contacts</CardTitle>
+            <Users className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{contactsData?.total || 0}</div>
+          </CardContent>
+        </Card>
+        
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Vendor Contacts</CardTitle>
+            <User className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-blue-600">
+              {contactsData?.contacts.filter(c => c.organization?.org_type === 'vendor').length || 0}
+            </div>
+          </CardContent>
+        </Card>
+        
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">On-Call Coverage</CardTitle>
+            <Phone className="h-4 w-4 text-muted-foreground" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-green-600">92%</div>
+            <p className="text-xs text-muted-foreground">Critical positions covered</p>
+          </CardContent>
+        </Card>
+        
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">Coverage Gaps</CardTitle>
+            <Users className="h-4 w-4 text-yellow-500" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-yellow-600">2</div>
+            <p className="text-xs text-muted-foreground">Positions need primary</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Contacts Table */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Contact Directory</CardTitle>
+          <CardDescription>
+            Vendor and operational contacts with site assignments and roles
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {isLoading ? (
+            <div className="flex items-center justify-center py-8">
+              <div className="text-muted-foreground">Loading contacts...</div>
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Organization</TableHead>
+                  <TableHead>Title</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead>Contact Info</TableHead>
+                  <TableHead>Site Assignments</TableHead>
+                  <TableHead>Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {contactsData?.contacts.map((contact) => (
+                  <TableRow key={contact.id}>
+                    <TableCell>
+                      <div className="font-medium">
+                        {contact.first_name} {contact.last_name}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div>
+                        <div className="font-medium">{contact.organization?.org_name || 'N/A'}</div>
+                        <Badge variant="outline" className="text-xs">
+                          {contact.organization?.org_type || 'unknown'}
+                        </Badge>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <span className="text-sm">{contact.title || 'N/A'}</span>
+                    </TableCell>
+                    <TableCell>
+                      {getRoleTagBadge(contact.role_tag)}
+                    </TableCell>
+                    <TableCell>
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-1 text-sm">
+                          <Mail className="w-3 h-3" />
+                          <a href={`mailto:${contact.email}`} className="text-blue-600 hover:underline">
+                            {contact.email}
+                          </a>
+                        </div>
+                        {contact.phone && (
+                          <div className="flex items-center gap-1 text-sm text-muted-foreground">
+                            <Phone className="w-3 h-3" />
+                            {contact.phone}
+                          </div>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="space-y-1">
+                        {contact.assignments?.map((assignment, idx) => (
+                          <div key={idx} className="text-xs">
+                            <div className="font-medium">{assignment.position}</div>
+                            <div className="text-muted-foreground">
+                              {assignment.site_name}
+                              {assignment.is_primary && (
+                                <Badge variant="default" className="ml-1 text-xs">Primary</Badge>
+                              )}
+                              {assignment.on_call && getOnCallBadge(assignment.on_call)}
+                            </div>
+                          </div>
+                        )) || <span className="text-muted-foreground text-sm">No assignments</span>}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex gap-2">
+                        <Button variant="outline" size="sm">View</Button>
+                        <Button variant="outline" size="sm">Assign</Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

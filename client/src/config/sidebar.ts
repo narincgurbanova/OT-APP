@@ -41,6 +41,7 @@ export const NAV = [
 
   { heading: "Compliance" },
   { label: "Suppliers", path: "/suppliers", icon: "Factory" },
+  { label: "Contacts", path: "/contacts", icon: "Users" },
   { label: "Reports", path: "/reports", icon: "BarChart3" },
   { label: "Training", path: "/training", icon: "GraduationCap" },
   { label: "Licensing", path: "/licensing", icon: "FileKey" },

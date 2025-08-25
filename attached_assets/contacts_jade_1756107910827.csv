@@ -1,0 +1,17 @@
+first_name,last_name,email,org_name,title,role_tag
+Martyn,Willis,Martyn.Willis@petrofac.com,Petrofac,Offshore Installation Manager,operations
+Douglas,Seivwright,douglas.seivwright@petrofac.com,Petrofac,Offshore Installation Manager,operations
+Malcolm,Trotter,malcolm.trotter@petrofac.com,Petrofac,Maintenance Superintendent,maintenance
+Lucian,Mercik,lucian.mercik@petrofac.com,Petrofac,Maintenance Superintendent,maintenance
+Peter,Procenko,peter.procenko@gepzafiro.com,GEPZafiro,SCADA Engineer,scada
+William B,Falkenstein,william.falkenstein@gepzafiro.com,GEPZafiro,SCADA Engineer,scada
+Felipe,Loka Ritope,felipe.lokaritope@gepzafiro.com,GEPZafiro,Production Lead Technician,production
+Francisco,Angel Ebang,francisco.a.ebang@gepzafiro.com,GEPZafiro,Production Lead Technician,production
+Enrique M,Ada,enrique-nvo.m.ada@gepzafiro.com,GEPZafiro,Production First Line Supervisor,operations
+Luis F,Nassau Mamuda,luis.f.nassaumamuda@gepzafiro.com,GEPZafiro,Production Superintendent,operations
+Cesar,Lajay Roppa,cesar.lajayroppa@gepzafiro.com,GEPZafiro,Maintenance E&I Advisor,maintenance
+Jose-Luis,Sima Maye,jose-luis.simamaye@gepzafiro.com,GEPZafiro,Maintenance First Line Supervisor,maintenance
+Feliciano,Obama Edu,feliciano.o.edu@gepzafiro.com,GEPZafiro,SCADA Technician,scada
+Jorge,Ndong Ela Mesee,jorge.ndong@gepzafiro.com,GEPZafiro,SCADA Engineer,scada
+Magin,Esara,magin.esara@gepzafiro.com,GEPZafiro,Measurement Engineer,engineering
+Josue,Ivina Nsuru,josue.ivina@gepzafiro.com,GEPZafiro,ICSR Engineer,engineering

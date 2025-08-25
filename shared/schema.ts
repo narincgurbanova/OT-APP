@@ -9,7 +9,8 @@ import {
   json,
   varchar,
   serial,
-  index
+  index,
+  unique
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
@@ -262,12 +263,53 @@ export const incident_events = pgTable("incident_events", {
 });
 
 // Suppliers
+// Organizations (vendors, clients, sites)
+export const organizations = pgTable("organizations", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  org_name: text("org_name").notNull(),
+  org_type: text("org_type").notNull(), // vendor, client, site
+  notes: text("notes"),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Contacts
+export const contacts = pgTable("contacts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  first_name: text("first_name").notNull(),
+  last_name: text("last_name").notNull(),
+  email: text("email").notNull().unique(),
+  phone: text("phone"),
+  title: text("title"),
+  role_tag: text("role_tag"), // operations, maintenance, scada, vendor, etc.
+  org_id: varchar("org_id").references(() => organizations.id),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Contact site assignments
+export const contact_assignments = pgTable("contact_assignments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  contact_id: varchar("contact_id").notNull().references(() => contacts.id, { onDelete: "cascade" }),
+  site_id: varchar("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+  position: text("position").notNull(),
+  is_primary: boolean("is_primary").notNull().default(false),
+  on_call: text("on_call"), // rotation, as-needed, no
+  start_date: timestamp("start_date"),
+  end_date: timestamp("end_date"),
+  notes: text("notes"),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
 export const suppliers = pgTable("suppliers", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   name: text("name").notNull(),
+  organization_id: varchar("organization_id").references(() => organizations.id),
   contact_person: text("contact_person"),
   email: text("email"),
   phone: text("phone"),
+  status: text("status").notNull().default("Active"), // Active, Inactive, Suspended, Approved
+  nda_expiry: timestamp("nda_expiry"),
+  sla_expiry: timestamp("sla_expiry"),
+  tags: json("tags").notNull().default("[]"), // ["Wonderware/AVEVA", "DeltaV", "Turbine Controls"]
   sl_capability: text("sl_capability").notNull().default("SL-1"), // SL-1, SL-2, SL-3, SL-4
   certification_62443: boolean("certification_62443").notNull().default(false),
   risk_tier: text("risk_tier").notNull().default("tier_3"), // tier_1, tier_2, tier_3
@@ -275,7 +317,9 @@ export const suppliers = pgTable("suppliers", {
   contract_end: timestamp("contract_end"),
   assessment_date: timestamp("assessment_date"),
   created_at: timestamp("created_at").notNull().default(sql`now()`)
-});
+}, (table) => ({
+  unique_name: unique("suppliers_name_unique").on(table.name)
+}));
 
 // KPI Snapshots (for historical tracking)
 export const kpi_snapshots = pgTable("kpi_snapshots", {
@@ -606,6 +650,15 @@ export const remote_sessions = pgTable("remote_sessions", {
   business_justification: text("business_justification"),
   evidence_id: varchar("evidence_id").references(() => control_evidence.id),
   imported_from: text("imported_from"), // bastion, smx, manual
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Remote Session Contacts (link contacts to sessions)
+export const remote_session_contacts = pgTable("remote_session_contacts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  session_id: varchar("session_id").notNull().references(() => remote_sessions.id, { onDelete: "cascade" }),
+  contact_id: varchar("contact_id").notNull().references(() => contacts.id, { onDelete: "cascade" }),
+  role: text("role"), // technician, supervisor, approver
   created_at: timestamp("created_at").notNull().default(sql`now()`)
 });
 
@@ -1050,3 +1103,31 @@ export const insertSpareSchema = createInsertSchema(spares).omit({
   id: true, 
   created_at: true 
 });
+
+// New schemas for vendor portfolio
+export const insertOrganizationSchema = createInsertSchema(organizations).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertContactSchema = createInsertSchema(contacts).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertContactAssignmentSchema = createInsertSchema(contact_assignments).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertRemoteSessionContactSchema = createInsertSchema(remote_session_contacts).omit({ 
+  id: true, 
+  created_at: true 
+});
+
+// Types for vendor portfolio
+export type Organization = typeof organizations.$inferSelect;
+export type InsertOrganization = z.infer<typeof insertOrganizationSchema>;
+export type Contact = typeof contacts.$inferSelect;
+export type InsertContact = z.infer<typeof insertContactSchema>;
+export type ContactAssignment = typeof contact_assignments.$inferSelect;
+export type InsertContactAssignment = z.infer<typeof insertContactAssignmentSchema>;
+export type RemoteSessionContact = typeof remote_session_contacts.$inferSelect;
+export type InsertRemoteSessionContact = z.infer<typeof insertRemoteSessionContactSchema>;

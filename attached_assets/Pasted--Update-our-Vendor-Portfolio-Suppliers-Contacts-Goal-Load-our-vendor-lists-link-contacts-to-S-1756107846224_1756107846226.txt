@@ -1,0 +1,144 @@
+“Update our Vendor Portfolio (Suppliers + Contacts)”
+
+Goal
+Load our vendor lists, link contacts to Suppliers and Sites, and surface this across Incidents, Remote Access, Reports, and Overview KPIs.
+
+1) Data model (link Suppliers ↔ Contacts ↔ Sites)
+
+Ensure/ add relations:
+
+organizations(id, org_name, org_type) (vendors live here too)
+
+contacts(id, …, org_id -> organizations.id, email UNIQUE, phone, title, role_tag)
+
+contact_assignments(id, contact_id -> contacts.id, site_id -> sites.id, position, is_primary, on_call, …)
+
+suppliers(id, name, status, nda_expiry, sla_expiry, …)
+Add: organization_id -> organizations.id (nullable), UNIQUE on (LOWER(name))
+
+One-time sync (UPSERT):
+
+-- Link matching orgs to suppliers
+UPDATE suppliers s
+SET organization_id = o.id
+FROM organizations o
+WHERE o.org_type='vendor' AND LOWER(o.org_name)=LOWER(s.name) AND s.organization_id IS NULL;
+
+-- Create suppliers for vendor orgs that don't exist yet
+INSERT INTO suppliers (name, organization_id, status)
+SELECT o.org_name, o.id, 'Approved'
+FROM organizations o
+LEFT JOIN suppliers s ON LOWER(s.name)=LOWER(o.org_name)
+WHERE o.org_type='vendor' AND s.id IS NULL;
+
+2) Import endpoints (UPSERT, case-insensitive email/org)
+
+POST /api/organizations/import (CSV → upsert by org_name, org_type)
+
+POST /api/contacts/import (CSV → upsert by email)
+
+POST /api/contact-assignments/import (CSV → create/replace by (contact_email, site, position))
+
+Accept the following files (already prepared):
+
+Vendor orgs: vendors_organizations.csv
+
+Vendor contacts: vendors_contacts.csv
+
+Vendor site assignments: vendors_assignments.csv
+
+Jade orgs/contacts/assignments: organizations_jade.csv, contacts_jade.csv, contact_assignments_jade.csv
+
+3) Suppliers page enhancements
+
+Supplier profile shows:
+
+Linked contacts (primary per site highlighted), positions, on-call
+
+Systems/competencies chips (e.g., Wonderware/AVEVA, DeltaV, Turbine Controls)
+
+Contract docs (NDA/SLA) from Evidence Vault + expiry badges
+
+Add endpoints:
+
+GET /api/suppliers/:id/contacts
+
+GET /api/suppliers/:id/sites (coverage map)
+
+PUT /api/suppliers/:id (status, nda_expiry, sla_expiry, tags)
+
+4) Contacts module (UI)
+
+Compliance → Contacts (/contacts)
+
+Filters: Site, Org type (=vendor), Position, Search
+
+Actions: Add Contact, Assign to Site/Position, Import CSV, Export vCard
+
+Contact detail tabs: Assignments, Incidents, Remote Access, Notes
+
+RBAC: Viewer read; Analyst read; Engineer assign; Admin full CRUD
+
+All writes audited with before/after JSON diff
+
+5) Cross-module wiring
+
+Incidents: “Add stakeholder” picker uses /contacts?site_id=<site>
+
+Remote Access Sessions: add remote_session_contacts(session_id, contact_id) + contact picker
+
+Report Scheduler: allow recipients from contact groups (org/site filters)
+
+Overview KPIs (add tiles if not present):
+
+Vendor On-Call Coverage (primary per critical position at each site)
+
+Vendor NDAs Expiring ≤90d (from suppliers.nda_expiry)
+
+External Vendor Sessions (30d) (from remote sessions; vendor tagged)
+
+6) Navigation badges
+
+/suppliers → NDA expiring ≤90d count
+
+/contacts → on-call gaps (positions lacking primary per site)
+
+7) Acceptance criteria
+
+Import of all six CSVs succeeds (UPSERT; no duplicates).
+
+Suppliers show linked contacts & site coverage.
+
+Incidents and Remote Access can attach vendor contacts.
+
+Overview shows NDA expiring and On-Call Coverage tiles.
+
+Evidence Vault links on supplier profile (NDA/SLA docs) render and appear in Audit Pack.
+
+Files to import (already prepared)
+
+Vendors:
+
+vendors_organizations.csv
+
+vendors_contacts.csv
+
+vendors_assignments.csv
+
+Jade:
+
+organizations_jade.csv
+
+contacts_jade.csv
+
+contact_assignments_jade.csv
+
+Optional add-ons (nice to have)
+
+Contact groups (e.g., “Jade OT Ops”, “Incident CAB”) for quick email targets
+
+Rotation schedules for on-call (weekly roster)
+
+vCard export (GET /api/contacts/:id/vcard)
+
+Supplier scorecard: response time, incidents supported, SLA breaches

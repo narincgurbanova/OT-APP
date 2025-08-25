@@ -23,6 +23,7 @@ import Stub from "@/pages/Stub";
 import ExternalConnections from "@/pages/ExternalConnections";
 import Licensing from "@/pages/Licensing";
 import Spares from "@/pages/Spares";
+import Contacts from "@/pages/Contacts";
 import Sidebar from "@/components/sidebar";
 import Header from "@/components/header";
 
@@ -263,6 +264,11 @@ function Router() {
       <Route path="/spares">
         <ProtectedRoute>
           <Spares />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/contacts">
+        <ProtectedRoute>
+          <Contacts />
         </ProtectedRoute>
       </Route>
       

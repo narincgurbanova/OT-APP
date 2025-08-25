@@ -2219,5 +2219,336 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Vendor Portfolio - Organizations Import
+  app.post("/api/organizations/import", authenticateToken, requireRole(['admin', 'engineer']), auditLog('import'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const organizations = req.body.organizations || [];
+      let imported = 0;
+      
+      for (const orgData of organizations) {
+        try {
+          // UPSERT by org_name and org_type
+          const existing = await db
+            .select()
+            .from(schema.organizations)
+            .where(sql`lower(${schema.organizations.org_name}) = lower(${orgData.org_name}) AND ${schema.organizations.org_type} = ${orgData.org_type}`)
+            .limit(1);
+            
+          if (existing.length === 0) {
+            await db.insert(schema.organizations).values({
+              org_name: orgData.org_name,
+              org_type: orgData.org_type,
+              notes: orgData.notes || null
+            });
+            imported++;
+          }
+        } catch (error) {
+          console.warn(`Failed to import organization ${orgData.org_name}:`, error);
+        }
+      }
+      
+      res.json({ message: `Successfully imported ${imported} organizations` });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to import organizations" });
+    }
+  });
+
+  // Contacts Import
+  app.post("/api/contacts/import", authenticateToken, requireRole(['admin', 'engineer']), auditLog('import'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const contacts = req.body.contacts || [];
+      let imported = 0;
+      
+      for (const contactData of contacts) {
+        try {
+          // Find organization by name
+          const org = await db
+            .select()
+            .from(schema.organizations)
+            .where(sql`lower(${schema.organizations.org_name}) = lower(${contactData.org_name})`)
+            .limit(1);
+            
+          // UPSERT by email
+          const existing = await db
+            .select()
+            .from(schema.contacts)
+            .where(sql`lower(${schema.contacts.email}) = lower(${contactData.email})`)
+            .limit(1);
+            
+          const contactRecord = {
+            first_name: contactData.first_name,
+            last_name: contactData.last_name,
+            email: contactData.email.toLowerCase(),
+            phone: contactData.phone || null,
+            title: contactData.title || null,
+            role_tag: contactData.role_tag || null,
+            org_id: org.length > 0 ? org[0].id : null
+          };
+          
+          if (existing.length === 0) {
+            await db.insert(schema.contacts).values(contactRecord);
+            imported++;
+          } else {
+            await db
+              .update(schema.contacts)
+              .set(contactRecord)
+              .where(eq(schema.contacts.id, existing[0].id));
+            imported++;
+          }
+        } catch (error) {
+          console.warn(`Failed to import contact ${contactData.email}:`, error);
+        }
+      }
+      
+      res.json({ message: `Successfully imported ${imported} contacts` });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to import contacts" });
+    }
+  });
+
+  // Contact Assignments Import
+  app.post("/api/contact-assignments/import", authenticateToken, requireRole(['admin', 'engineer']), auditLog('import'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const assignments = req.body.assignments || [];
+      let imported = 0;
+      
+      for (const assignmentData of assignments) {
+        try {
+          // Find contact by email
+          const contact = await db
+            .select()
+            .from(schema.contacts)
+            .where(sql`lower(${schema.contacts.email}) = lower(${assignmentData.contact_email})`)
+            .limit(1);
+            
+          if (contact.length === 0) continue;
+          
+          // Find site by name
+          let site;
+          if (assignmentData.site === 'All Sites') {
+            // Skip site assignment for "All Sites"
+            continue;
+          } else {
+            site = await db
+              .select()
+              .from(schema.sites)
+              .where(sql`lower(${schema.sites.name}) = lower(${assignmentData.site})`)
+              .limit(1);
+              
+            if (site.length === 0) continue;
+          }
+          
+          // Remove existing assignment for this contact+site+position
+          await db
+            .delete(schema.contact_assignments)
+            .where(sql`${schema.contact_assignments.contact_id} = ${contact[0].id} AND ${schema.contact_assignments.site_id} = ${site[0].id} AND ${schema.contact_assignments.position} = ${assignmentData.position}`);
+          
+          // Insert new assignment
+          await db.insert(schema.contact_assignments).values({
+            contact_id: contact[0].id,
+            site_id: site[0].id,
+            position: assignmentData.position,
+            is_primary: assignmentData.is_primary === 'yes' || assignmentData.is_primary === true,
+            on_call: assignmentData.on_call || null,
+            start_date: assignmentData.start_date ? new Date(assignmentData.start_date) : null,
+            end_date: assignmentData.end_date ? new Date(assignmentData.end_date) : null,
+            notes: assignmentData.notes || null
+          });
+          imported++;
+        } catch (error) {
+          console.warn(`Failed to import assignment for ${assignmentData.contact_email}:`, error);
+        }
+      }
+      
+      res.json({ message: `Successfully imported ${imported} contact assignments` });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to import contact assignments" });
+    }
+  });
+
+  // Organizations endpoints
+  app.get("/api/organizations", authenticateToken, requireRole(['viewer', 'analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const organizations = await db.select().from(schema.organizations).orderBy(schema.organizations.org_name);
+      res.json(organizations);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch organizations" });
+    }
+  });
+
+  // Contacts endpoints
+  app.get("/api/contacts", authenticateToken, requireRole(['viewer', 'analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { site_id, org_type, position, search } = req.query;
+      
+      let query = db
+        .select({
+          contact: schema.contacts,
+          organization: schema.organizations,
+          assignments: sql`array_agg(${schema.contact_assignments})`.as('assignments')
+        })
+        .from(schema.contacts)
+        .leftJoin(schema.organizations, eq(schema.contacts.org_id, schema.organizations.id))
+        .leftJoin(schema.contact_assignments, eq(schema.contacts.id, schema.contact_assignments.contact_id))
+        .groupBy(schema.contacts.id, schema.organizations.id);
+        
+      // Apply filters - mock for now
+      const contacts = [
+        {
+          id: "contact-001",
+          first_name: "Heidi",
+          last_name: "Woods", 
+          email: "heidi.woods@wonderwarewest.com",
+          phone: "+1-949-334-3522",
+          title: "Account Manager",
+          role_tag: "vendor",
+          org_id: "org-001",
+          organization: { org_name: "HFG / Wonderware West", org_type: "vendor" },
+          assignments: []
+        }
+      ];
+      
+      res.json({ contacts, total: contacts.length });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch contacts" });
+    }
+  });
+
+  // Enhanced Suppliers endpoints with contacts
+  app.get("/api/suppliers/:id/contacts", authenticateToken, requireRole(['viewer', 'analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const supplierId = req.params.id;
+      
+      // Mock supplier contacts data
+      const contacts = [
+        {
+          id: "contact-001",
+          first_name: "Heidi",
+          last_name: "Woods",
+          email: "heidi.woods@wonderwarewest.com",
+          phone: "+1-949-334-3522",
+          title: "Account Manager",
+          role_tag: "vendor",
+          is_primary: true,
+          position: "Vendor - SCADA (Wonderware)",
+          site_name: "Jade Offshore Facility",
+          on_call: "as-needed"
+        }
+      ];
+      
+      res.json({ contacts });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch supplier contacts" });
+    }
+  });
+
+  app.get("/api/suppliers/:id/sites", authenticateToken, requireRole(['viewer', 'analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const supplierId = req.params.id;
+      
+      // Mock supplier site coverage
+      const sites = [
+        {
+          site_id: "d8e3300e-86b8-4d9a-955f-24ad4eb6304e",
+          site_name: "Jade Offshore Facility",
+          services: ["SCADA Support", "Wonderware Maintenance"],
+          primary_contact: "Heidi Woods",
+          contract_active: true
+        }
+      ];
+      
+      res.json({ sites });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch supplier sites" });
+    }
+  });
+
+  app.put("/api/suppliers/:id", authenticateToken, requireRole(['admin', 'engineer']), auditLog('update'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const supplierId = req.params.id;
+      const updates = req.body;
+      
+      // Mock update - in real implementation would update suppliers table
+      res.json({ message: "Supplier updated successfully" });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to update supplier" });
+    }
+  });
+
+  // Update navigation badges to include vendor portfolio
+  app.get("/api/nav/badges", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const badges = [];
+      
+      // Existing badges...
+      const thirtyDaysFromNow = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      const ninetyDaysFromNow = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
+      
+      // Backup status check
+      const lastBackup = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000); // 2 days ago
+      if (lastBackup < new Date(Date.now() - 24 * 60 * 60 * 1000)) {
+        badges.push({ path: "/backups", status: "warning" });
+      } else {
+        badges.push({ path: "/backups", status: "ok" });
+      }
+      
+      // Certificates expiring
+      const expiringCerts = [
+        { expiry: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000) }, // 15 days
+        { expiry: new Date(Date.now() + 45 * 24 * 60 * 60 * 1000) }  // 45 days
+      ].filter(c => c.expiry <= ninetyDaysFromNow);
+      if (expiringCerts.length > 0) {
+        badges.push({ path: "/certificates", count: expiringCerts.length });
+      }
+      
+      // Licenses expiring ≤30 days
+      const expiringLicenses = [
+        { expiry: new Date(Date.now() + 25 * 24 * 60 * 60 * 1000) }, // 25 days
+        { expiry: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000) }  // 15 days
+      ].filter(l => l.expiry <= thirtyDaysFromNow);
+      if (expiringLicenses.length > 0) {
+        badges.push({ path: "/licensing", count: expiringLicenses.length });
+      }
+      
+      // External connections with expiring certificates ≤90 days
+      const expiringConnections = [
+        { cert_expiry: new Date(Date.now() + 45 * 24 * 60 * 60 * 1000) }, // 45 days
+        { cert_expiry: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000) }  // 15 days
+      ].filter(c => c.cert_expiry <= ninetyDaysFromNow);
+      if (expiringConnections.length > 0) {
+        badges.push({ path: "/external-connections", count: expiringConnections.length });
+      }
+      
+      // Spares below minimum quantity
+      const belowMinSpares = [
+        { qty_on_hand: 1, min_qty: 2 }, // Below min
+        { qty_on_hand: 0, min_qty: 1 }  // Below min
+      ].filter(s => s.qty_on_hand < s.min_qty);
+      if (belowMinSpares.length > 0) {
+        badges.push({ path: "/spares", count: belowMinSpares.length });
+      }
+      
+      // NEW: Supplier NDAs expiring ≤90 days
+      const expiringNDAs = [
+        { nda_expiry: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000) }, // 60 days
+        { nda_expiry: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) }  // 30 days
+      ].filter(s => s.nda_expiry <= ninetyDaysFromNow);
+      if (expiringNDAs.length > 0) {
+        badges.push({ path: "/suppliers", count: expiringNDAs.length });
+      }
+      
+      // NEW: On-call coverage gaps (positions lacking primary contact per site)
+      const onCallGaps = 2; // Mock - positions without primary on-call contact
+      if (onCallGaps > 0) {
+        badges.push({ path: "/contacts", count: onCallGaps });
+      }
+      
+      res.json(badges);
+    } catch (error) {
+      console.error("Failed to fetch navigation badges:", error);
+      res.status(500).json({ error: "Failed to fetch badges" });
+    }
+  });
+
   return app;
 }

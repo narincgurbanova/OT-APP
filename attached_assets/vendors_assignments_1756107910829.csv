@@ -1,0 +1,11 @@
+contact_email,site,position,is_primary,on_call,start_date,end_date,notes
+heidi.woods@wonderwarewest.com,Jade Offshore Facility,Vendor - SCADA (Wonderware),yes,as-needed,,,Source: vendor list
+pat.jambor@aveva.com,Jade Offshore Facility,Vendor - SCADA (Wonderware),no,as-needed,,,Source: vendor list
+William.Fernandes@Emerson.com,All Sites,Vendor - DCS (Emerson DeltaV),yes,as-needed,,,Original site: ZP
+caleb_wiza@w-industries.com,Serpentina FPSO,Vendor - Subsea Controls,yes,as-needed,,,
+Luvuno_Basilio_N@solarturbines.com,Jade Offshore Facility,Vendor - Turbine Controls/Safety,yes,as-needed,,,
+Jan@moore.co.za,Serpentina FPSO,Vendor - SCADA PCS,yes,as-needed,,,
+annabel.fox@siemens-energy.com,Serpentina FPSO,Vendor - Turbine Controls/Safety,yes,as-needed,,,
+Simon.clifford@siemens-energy.com,Serpentina FPSO,Vendor - Turbine Controls/Safety,no,as-needed,,,
+julian.white@siemens-energy.com,Serpentina FPSO,Vendor - Turbine Controls/Safety,no,as-needed,,,
+Japie.VanDerMerwe@sbmoffshore.com,Serpentina FPSO,Vendor - ICSS OEM,yes,as-needed,,,
