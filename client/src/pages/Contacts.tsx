@@ -62,9 +62,13 @@ export default function Contacts() {
       if (selectedPosition !== "all") params.append("position", selectedPosition);
       if (searchTerm) params.append("search", searchTerm);
       
-      const response = await fetch(`/api/contacts?${params.toString()}`, {
+      const queryString = params.toString();
+      const url = queryString ? `/api/contacts?${queryString}` : "/api/contacts";
+      
+      const response = await fetch(url, {
+        credentials: 'include',
         headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
+          'Content-Type': 'application/json'
         }
       });
       
