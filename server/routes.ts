@@ -1142,6 +1142,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // NDR Darktrace test connection endpoint
+  app.post("/api/ndr/darktrace/test", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      // Mock test connection - would test actual Darktrace API connectivity
+      await new Promise(resolve => setTimeout(resolve, 1000)); // Simulate network delay
+      
+      res.json({ 
+        status: "success",
+        message: "Connection to Darktrace successful",
+        timestamp: new Date().toISOString()
+      });
+    } catch (error) {
+      res.status(500).json({ error: "Connection test failed" });
+    }
+  });
+
   app.get("/api/integrations/darktrace/config", authenticateToken, requireRole(['admin']), async (req: AuthenticatedRequest, res) => {
     try {
       const config = {

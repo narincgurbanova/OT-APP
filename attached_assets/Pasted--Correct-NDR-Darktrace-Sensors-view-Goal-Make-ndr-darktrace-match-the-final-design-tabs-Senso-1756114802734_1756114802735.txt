@@ -1,0 +1,109 @@
+“Correct NDR (Darktrace) Sensors view”
+
+Goal
+Make /ndr/darktrace match the final design: tabs (Sensors/Breaches/Configuration), site filter, and a clean sensor table with working “Open Console” links.
+
+1) Routing & Tabs
+
+Route: /ndr/darktrace with tabs: Sensors (default), Breaches, Configuration.
+
+Use query/tab param: /ndr/darktrace?tab=sensors|breaches|config.
+
+2) Sensors tab – Table & Actions
+
+Data source: GET /api/links?category=NDR&site_id=<uuid|all>
+Columns (left→right):
+
+Label (e.g., dt-10944-22)
+
+Site — pill chip (Title Case), e.g., Abayak, Jade, Malabo, Serpentina FPSO
+
+IP/CIDR — show 10.x.x.x/nn; add copy-to-clipboard icon on hover
+
+Notes — truncated to one line with tooltip
+
+Actions — button Open Console (icon + text)
+
+Open Console behavior
+
+onClick={() => window.open(row.url, '_blank', 'noopener,noreferrer')}
+
+
+Empty/Loading states
+
+Skeleton rows while loading
+
+“No Darktrace consoles found” empty state with “Add Link” CTA
+
+Table polish
+
+Sort by Label (default, asc), sortable by columns
+
+Pagination (10 / 25 / 50)
+
+Row hover highlight
+
+3) Filters & Header
+
+Global Site filter (top right): All Sites | each site. Pass site_id to API.
+
+Keep Import CSV and Add Link buttons on the right of the page header.
+
+CSV upload uses field name file; endpoint: POST /api/links/import (UPSERT by site_id + label).
+
+4) Field mapping (from API)
+// expected fields per row
+{
+  id: string,
+  label: string,          // "dt-10944-22"
+  site_id?: string,
+  site_name: string,      // "Abayak", "Jade", "Malabo", "Serpentina FPSO"
+  category: "NDR",
+  url: string,            // "https://10.198.x.x"
+  ip_cidr?: string,       // "10.198.x.x/26"
+  notes?: string
+}
+
+5) Breaches tab (stub now, real later)
+
+Table columns: Severity, Model/Rule, Asset, Site, First Seen, Status, Actions (View).
+
+Data source (already built): GET /api/ndr/darktrace/breaches?site_id=&range=...
+
+OK to show “No data” stub if not wired yet—no 404s.
+
+6) Configuration tab (status cards)
+
+Cards for: Connector Status, Webhook URL, Last Event, API Token (masked), Sites covered.
+
+“Test Connection” button → POST /api/ndr/darktrace/test.
+
+7) UX/visual details (match screenshot)
+
+Page title: NDR (Darktrace) with subtitle “Network Detection and Response – Darktrace Sensors”
+
+Tabs: Sensors (active), Breaches, Configuration
+
+Chips: small, neutral background, Title Case
+
+Buttons: Import CSV (download icon), Add Link (plus), Open Console (external-link icon)
+
+8) Acceptance criteria
+
+Default All Sites shows these 4 rows (from current DB/CSV):
+
+dt-10944-22 — Abayak — 10.198.1.188/26 — “Darktrace appliance – Abayak”
+
+dt-10944-23 — Jade — 10.198.28.60/26 — “Darktrace appliance – Jade”
+
+dt-10944-24 — Malabo — 10.198.112.250/26 — “Darktrace appliance – Malabo”
+
+dt-10944-25 — Serpentina FPSO — 10.198.23.50/26 — “Darktrace appliance – Serpentina”
+
+Site filter narrows rows correctly.
+
+Open Console opens a new tab to the device URL.
+
+Import CSV successfully upserts using our external_links_darktrace.csv.
+
+No 404s on any tab; empty states look clean.
