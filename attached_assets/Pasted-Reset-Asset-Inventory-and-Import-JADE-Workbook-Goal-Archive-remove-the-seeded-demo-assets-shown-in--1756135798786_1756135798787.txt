@@ -1,0 +1,155 @@
+Reset Asset Inventory and Import JADE Workbook
+
+Goal
+Archive/remove the seeded demo assets shown in Asset Inventory, then ingest our Excel workbook “GWP 002-2.1 ICSRv4 Inventory Template v3 – JADE 2023 R1.xlsm” to repopulate the inventory (starting with Jade Offshore Facility). Preserve audit history, create an inventory snapshot, and refresh all KPIs.
+
+1) Reset / “Free” the current inventory (audit-safe)
+
+Add an admin-only endpoint and UI action:
+
+POST /api/assets/reset
+Body: { "scope": "all|site", "site_id": "<uuid>|null", "mode": "retire|delete", "reason": "reset-to-real-inventory" }
+
+Default behavior: mode=retire (DO NOT delete).
+Implementation:
+
+Set status = 'Retired' for all assets in scope
+
+Write audit logs (who, when, counts)
+
+Leave zones, conduits, evidence, hash chain intact
+
+Asset Inventory UI:
+
+Add small “Reset Inventory (Admin)” button (confirm dialog)
+
+Default list must show Active assets; provide filter to show Retired
+
+Acceptance
+
+Before import, Asset Inventory shows 0 Active assets for the chosen scope (All Sites or selected site).
+
+A “Reset Inventory” audit record exists with counts.
+
+2) Import our JADE Excel workbook (preview → commit)
+
+Endpoints (reuse if already built)
+
+POST /api/assets/import/xlsx?mode=preview (multipart: file, site_id or site_slug=jade-offshore-facility, retire_missing=false)
+
+POST /api/assets/import/:upload_id/commit
+
+Field mapping (case/space-insensitive headers)
+Map typical columns in our template to DB fields:
+
+Excel column	DB field
+Site	site_id (lookup by name)
+Zone/Level (L2/L3/DMZ)	zone_id (create if missing)
+Asset / Hostname	hostname
+IP Address	ip_address
+MAC Address	mac_address
+Vendor	vendor
+Model	model
+Firmware / Version	firmware_version
+OS	os_name
+Role / Type (PLC/HMI/Server/Hist/etc.)	asset_type
+Serial Number	serial_number
+Criticality (1–5)	criticality
+Safety Impact (Low/Med/High)	safety_impact
+Protocols (comma list)	protocols
+Conduit / Connected To	conduit_name (link)
+Owner	owner
+Location	location
+Notes	notes
+Last Seen	last_seen_at (date)
+Tags (comma list)	tags
+
+UPSERT key
+
+asset_key = (1) serial_number else (2) hostname+site else (3) ip+site
+
+Validation
+
+IP format; no broadcast/multicast; warn duplicates within site
+
+Asset type enum; criticality 1..5; safety impact Low/Medium/High
+
+Normalize MAC to aa:bb:cc:dd:ee:ff
+
+Auto-create missing zones (L2/L3/DMZ) and conduits, then link assets
+
+Evidence & audit
+
+Store the uploaded .xlsm in Evidence Vault under tag inventory-import
+
+Create Inventory Snapshot with {inserted,updated,retired,errors,hash} and link to the evidence file
+
+Write per-row error details in preview
+
+UI flow
+
+Import XLSX button in Asset Inventory
+
+Step 1: upload → Preview table with row statuses and summary cards
+
+Step 2: Commit (RBAC: Engineer/Admin), optional checkbox: Retire assets missing from file
+
+After commit → toast + invalidate inventory queries; filter view to “Updated today”
+
+Post-commit jobs
+
+Recompute intel matches: POST /api/intel/recompute-matches
+
+Recalc KPIs (Overview tiles), zones/SL-T coverage, etc.
+
+Acceptance
+
+After reset, Active assets = 0 for Jade (and for All Sites if scoped all).
+
+Preview returns correct counts and row-level validation.
+
+Commit writes assets with correct site/zone relationships; snapshot + evidence created.
+
+Asset Inventory shows imported rows; Overview updates.
+
+Audit logs show reset and import events with before/after diffs.
+
+3) Run it for JADE now
+
+Scope: site = Jade Offshore Facility
+
+Step A: POST /api/assets/reset with { "scope": "site", "site_id": "<jade_id>", "mode": "retire" }
+
+Step B: Import “GWP 002-2.1 ICSRv4 Inventory Template v3 – JADE 2023 R1.xlsm” using the preview → commit flow above.
+
+(We’ll provide Serpentina’s latest workbook next; please keep the same flow for that site.)
+
+Optional cURL (for quick testing)
+# Login
+TOKEN=$(curl -s https://<HOST>/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@local","password":"Admin!123"}' | jq -r .access_token)
+
+# Reset Jade (retire all current assets)
+curl -s -X POST https://<HOST>/api/assets/reset \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"scope":"site","site_id":"<JADE_UUID>","mode":"retire","reason":"reset-to-real-inventory"}' | jq
+
+# Preview import
+curl -s -X POST "https://<HOST>/api/assets/import/xlsx?mode=preview&site_slug=jade-offshore-facility" \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@GWP_002-2.1_ICSRv4_Inventory_Template_v3_-_JADE_2023_R1.xlsm" | jq
+
+# Commit import (use returned upload_id)
+curl -s -X POST https://<HOST>/api/assets/import/<UPLOAD_ID>/commit \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"retire_missing": false}' | jq
+
+
+Please proceed with the reset + import for Jade Offshore Facility now, and confirm:
+
+Active assets count goes to 0 after reset, then reflects the workbook after import.
+
+Snapshot + Evidence Vault entries exist with hashes.
+
+Overview KPIs refresh (Assets Monitored, Critical assets, Zones per site, etc.).

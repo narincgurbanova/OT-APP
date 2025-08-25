@@ -79,6 +79,35 @@ export const assets = pgTable("assets", {
   siteZoneIdx: index("assets_site_zone_idx").on(table.site_id, table.zone_id),
 }));
 
+// Inventory Snapshots
+export const inventory_snapshots = pgTable("inventory_snapshots", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  site_id: varchar("site_id").references(() => sites.id),
+  upload_id: varchar("upload_id"),
+  snapshot_type: text("snapshot_type").notNull(), // import, reset, manual
+  inserted: integer("inserted").notNull().default(0),
+  updated: integer("updated").notNull().default(0),
+  retired: integer("retired").notNull().default(0),
+  errors: integer("errors").notNull().default(0),
+  hash: text("hash").notNull(),
+  evidence_file_id: varchar("evidence_file_id"),
+  created_by: varchar("created_by").notNull().references(() => users.id),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Evidence Files
+export const evidence_files = pgTable("evidence_files", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  filename: text("filename").notNull(),
+  original_name: text("original_name").notNull(),
+  mime_type: text("mime_type").notNull(),
+  file_size: integer("file_size").notNull(),
+  sha256: text("sha256").notNull(),
+  tags: json("tags").notNull().default("[]"),
+  uploaded_by: varchar("uploaded_by").notNull().references(() => users.id),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
 // Frameworks
 export const frameworks = pgTable("frameworks", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

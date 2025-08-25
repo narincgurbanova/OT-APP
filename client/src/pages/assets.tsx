@@ -22,7 +22,10 @@ import {
   MoreHorizontal, 
   AlertTriangle,
   Bug,
-  Network
+  Network,
+  RotateCcw,
+  FileSpreadsheet,
+  Trash2
 } from "lucide-react";
 import { ASSET_CRITICALITY } from "@/lib/constants";
 
@@ -34,6 +37,10 @@ export default function Assets() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedSite, setSelectedSite] = useState<string>("all");
   const [showCreateDialog, setShowCreateDialog] = useState(false);
+  const [showResetDialog, setShowResetDialog] = useState(false);
+  const [showImportDialog, setShowImportDialog] = useState(false);
+  const [importPreview, setImportPreview] = useState<any>(null);
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [newAsset, setNewAsset] = useState({
     site_id: "",
     zone_id: "",
@@ -154,10 +161,106 @@ export default function Assets() {
     },
   });
 
+  // Asset reset mutation
+  const resetAssetsMutation = useMutation({
+    mutationFn: async ({ scope, site_id }: { scope: string; site_id?: string }) => {
+      const response = await authService.fetchWithAuth("/api/assets/reset", {
+        method: "POST",
+        body: JSON.stringify({ scope, site_id, mode: 'retire', reason: 'reset-to-real-inventory' }),
+      });
+      if (!response.ok) throw new Error("Failed to reset assets");
+      return response.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/assets"] });
+      toast({
+        title: "Asset inventory reset",
+        description: `${data.affected} assets marked as retired for ${data.site_name}`,
+      });
+      setShowResetDialog(false);
+    },
+    onError: (error) => {
+      toast({
+        title: "Reset failed",
+        description: error instanceof Error ? error.message : "Failed to reset assets",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Excel import preview mutation
+  const importPreviewMutation = useMutation({
+    mutationFn: async (file: File) => {
+      const formData = new FormData();
+      formData.append('file', file);
+      
+      const siteSlug = selectedSite !== 'all' ? 'jade-offshore-facility' : '';
+      const url = `/api/assets/import/xlsx?mode=preview${siteSlug ? `&site_slug=${siteSlug}` : ''}`;
+      
+      const response = await authService.fetchWithAuth(url, {
+        method: "POST",
+        body: formData,
+      });
+      if (!response.ok) throw new Error("Failed to preview import");
+      return response.json();
+    },
+    onSuccess: (data) => {
+      setImportPreview(data);
+      toast({
+        title: "Import preview ready",
+        description: `${data.summary.valid_rows}/${data.summary.total_rows} rows valid`,
+      });
+    },
+    onError: (error) => {
+      toast({
+        title: "Preview failed",
+        description: error instanceof Error ? error.message : "Failed to preview Excel file",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Excel import commit mutation
+  const importCommitMutation = useMutation({
+    mutationFn: async (uploadId: string) => {
+      const response = await authService.fetchWithAuth(`/api/assets/import/${uploadId}/commit`, {
+        method: "POST",
+        body: JSON.stringify({ retire_missing: false }),
+      });
+      if (!response.ok) throw new Error("Failed to commit import");
+      return response.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/assets"] });
+      toast({
+        title: "Import completed",
+        description: `${data.summary.inserted} assets imported to ${data.site.name}`,
+      });
+      setShowImportDialog(false);
+      setImportPreview(null);
+      setUploadFile(null);
+    },
+    onError: (error) => {
+      toast({
+        title: "Import failed",
+        description: error instanceof Error ? error.message : "Failed to commit import",
+        variant: "destructive",
+      });
+    },
+  });
+
   const handleFileImport = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
       importAssetsMutation.mutate(file);
+    }
+  };
+
+  const handleExcelFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file) {
+      setUploadFile(file);
+      importPreviewMutation.mutate(file);
     }
   };
 
@@ -216,6 +319,147 @@ export default function Assets() {
             onChange={handleFileImport}
             className="hidden"
           />
+          
+          {/* Admin Reset Button */}
+          {canWrite() && (
+            <Dialog open={showResetDialog} onOpenChange={setShowResetDialog}>
+              <DialogTrigger asChild>
+                <Button 
+                  variant="outline"
+                  size="sm"
+                  data-testid="button-reset-inventory"
+                >
+                  <RotateCcw className="w-4 h-4 mr-2" />
+                  Reset Inventory
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Reset Asset Inventory</DialogTitle>
+                </DialogHeader>
+                <div className="space-y-4">
+                  <p className="text-sm text-gray-600">
+                    This will mark all assets as retired (audit-safe). Use this before importing new inventory data.
+                  </p>
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium">Scope:</label>
+                    <div className="flex gap-2">
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          const scope = selectedSite !== 'all' ? 'site' : 'all';
+                          const site_id = selectedSite !== 'all' ? selectedSite : undefined;
+                          resetAssetsMutation.mutate({ scope, site_id });
+                        }}
+                        disabled={resetAssetsMutation.isPending}
+                      >
+                        <Trash2 className="w-4 h-4 mr-2" />
+                        {resetAssetsMutation.isPending ? "Resetting..." : 
+                         selectedSite !== 'all' ? "Reset This Site" : "Reset All Sites"}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </DialogContent>
+            </Dialog>
+          )}
+          
+          {/* Excel Import Button */}
+          {canWrite() && (
+            <Dialog open={showImportDialog} onOpenChange={setShowImportDialog}>
+              <DialogTrigger asChild>
+                <Button 
+                  variant="outline"
+                  data-testid="button-import-excel"
+                >
+                  <FileSpreadsheet className="w-4 h-4 mr-2" />
+                  Import Excel
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-4xl">
+                <DialogHeader>
+                  <DialogTitle>Import Asset Inventory from Excel</DialogTitle>
+                </DialogHeader>
+                <div className="space-y-4">
+                  {!importPreview ? (
+                    <div>
+                      <label className="text-sm font-medium">Upload JADE Workbook:</label>
+                      <input
+                        type="file"
+                        accept=".xlsx,.xlsm"
+                        onChange={handleExcelFileSelect}
+                        className="w-full p-2 border rounded mt-2"
+                      />
+                      {importPreviewMutation.isPending && (
+                        <p className="text-sm text-gray-500 mt-2">Processing Excel file...</p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-4 gap-4">
+                        <div className="text-center p-3 bg-blue-50 rounded">
+                          <div className="text-2xl font-bold text-blue-600">{importPreview.summary.total_rows}</div>
+                          <div className="text-sm text-gray-600">Total Rows</div>
+                        </div>
+                        <div className="text-center p-3 bg-green-50 rounded">
+                          <div className="text-2xl font-bold text-green-600">{importPreview.summary.valid_rows}</div>
+                          <div className="text-sm text-gray-600">Valid</div>
+                        </div>
+                        <div className="text-center p-3 bg-yellow-50 rounded">
+                          <div className="text-2xl font-bold text-yellow-600">{importPreview.summary.missing_zones}</div>
+                          <div className="text-sm text-gray-600">New Zones</div>
+                        </div>
+                        <div className="text-center p-3 bg-red-50 rounded">
+                          <div className="text-2xl font-bold text-red-600">{importPreview.summary.invalid_rows}</div>
+                          <div className="text-sm text-gray-600">Errors</div>
+                        </div>
+                      </div>
+                      
+                      <div className="bg-gray-50 p-4 rounded max-h-64 overflow-y-auto">
+                        <h4 className="font-medium mb-2">Sample Rows:</h4>
+                        {importPreview.sample_rows.map((row: any, index: number) => (
+                          <div key={index} className={`p-2 mb-2 rounded text-sm ${
+                            row.status === 'valid' ? 'bg-green-100' : 
+                            row.status === 'warning' ? 'bg-yellow-100' : 'bg-red-100'
+                          }`}>
+                            <div className="font-medium">Row {row.row}: {row.data.hostname}</div>
+                            <div className="text-xs text-gray-600">
+                              {row.data.ip} | {row.data.vendor} {row.data.model} | Zone: {row.data.zone}
+                            </div>
+                            {row.warnings && (
+                              <div className="text-xs text-yellow-700 mt-1">⚠ {row.warnings.join(', ')}</div>
+                            )}
+                            {row.errors && (
+                              <div className="text-xs text-red-700 mt-1">✗ {row.errors.join(', ')}</div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      
+                      <div className="flex justify-between">
+                        <Button 
+                          variant="outline" 
+                          onClick={() => {
+                            setImportPreview(null);
+                            setUploadFile(null);
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                        <Button 
+                          onClick={() => importCommitMutation.mutate(importPreview.upload_id)}
+                          disabled={importCommitMutation.isPending || importPreview.summary.invalid_rows > 0}
+                        >
+                          {importCommitMutation.isPending ? "Importing..." : "Commit Import"}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </DialogContent>
+            </Dialog>
+          )}
+          
           <Button 
             variant="outline"
             onClick={() => fileInputRef.current?.click()}
