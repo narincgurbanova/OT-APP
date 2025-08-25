@@ -1,0 +1,150 @@
+Here’s a clean, copy-paste brief you can send to Replit so they implement everything your Malabo + FPSO program needs (frameworks, maritime layer, mappings, reporting, and audit evidence). It’s written in their “do-this-now” style with acceptance criteria.
+
+---
+
+# Request to Replit — Enable full OT frameworks for GEPZAFIRO OT (Malabo + FPSO)
+
+**Goal:** Make the app audit-ready for our Equatorial Guinea offshore sites (FPSO + platforms) using IEC 62443 as the backbone, NIST CSF 2.0 for reporting, and a custom IMO/ISM cyber layer for maritime operations. Include supplier (62443-2-4) handling, cross-mappings, evidence, and reports.
+
+## 1) Seed & expose frameworks
+
+* Create (or ensure) framework records:
+
+  * `iec-62443` (IEC/ISA 62443)
+  * `nist-csf-2.0` (NIST Cybersecurity Framework 2.0)
+  * `iso-27019` (optional, energy profile)
+  * `imo-ism-cyber` (Custom: IMO MSC.428(98) / ISM Code cyber risk management)
+* Endpoint: `POST /api/frameworks/seed` (idempotent, by slug).
+* UI: **Frameworks & Controls** must show 4 cards even with 0 controls.
+
+**Acceptance**
+
+* `GET /api/frameworks` returns the 4 slugs above.
+* Cards visible in **Frameworks & Controls**.
+
+## 2) Import control libraries
+
+* Implement/verify CSV import:
+
+  * `POST /api/controls/import` → UPSERT by `(framework_slug, control_code)`
+  * `POST /api/control-mappings/import` → UPSERT by `(framework_slug, control_code, maps_to_framework_slug, maps_to_control_code)`
+* We will supply CSVs; importer must show inserted/updated/skipped counts and row-level errors.
+
+**Acceptance**
+
+* After importing, each framework card shows correct control counts and progress bars (Implementation %, Evidence %, Reviews On-Time %).
+
+## 3) Custom IMO/ISM Cyber framework
+
+Create `imo-ism-cyber` controls (minimum set):
+
+* Policy: Cyber risk mgmt integrated into ISM
+* Training & Awareness (crew)
+* Drills & Exercises (frequency)
+* Incident Response & Lessons Learned
+* Vendor / Remote Access on vessel (procedures & logs)
+* Backup/Restore of critical systems
+* Change/MoC for onboard systems
+* OT/IT segregation and removable media
+
+**Acceptance**
+
+* Selecting **IMO/ISM Cyber** shows the above controls, with review frequencies and evidence tags.
+* Can attach drill records and training evidence to these controls.
+
+## 4) Cross-mapping (62443 ↔ NIST CSF ↔ IMO/ISM)
+
+* Provide and import mapping CSV so the Compliance report can show:
+
+  * 62443 SR 1.x ↔ NIST `PR.AC-*` ↔ IMO Policy/Access controls
+  * 62443 Patch/Vuln (2-3) ↔ NIST `PR.IP`/`DE.CM`
+  * 62443 Zones & Conduits (3-2/3-3) ↔ NIST `PR.*` and IMO segregation
+  * 62443-2-4 Supplier ↔ NIST `ID.SC` ↔ Vendor/Remote Access
+
+**Acceptance**
+
+* Framework detail pane shows cross-references.
+* Compliance report includes “coverage via mapping”.
+
+## 5) Supplier compliance (62443-2-4)
+
+* Add a **Supplier Profile** attribute `isa_62443_2_4_level` (basic / maturity profile).
+* In **Suppliers**, show profile status and evidence checklist (NDA, SLA, secure remote access, patch SLAs).
+* Link to **Remote Access Sessions** for each supplier.
+
+**Acceptance**
+
+* Supplier page shows 2-4 profile status and evidence; remote sessions link works.
+* Report: “Suppliers meeting 2-4 requirements (%)”.
+
+## 6) Network SL-T tracking (62443-3-2/3-3)
+
+* In **Network Segmentation**, per zone set:
+
+  * Target SL (SL-T)
+  * Achieved SL (derived from controls/policies implemented)
+* Overview tile: **Zones meeting SL-T %** (already present) must link back and filter by site.
+
+**Acceptance**
+
+* Edit SL-T per zone; tile updates; drill-down shows which controls block SL-T.
+
+## 7) Evidence & Audit
+
+* When closing a control review, allow attaching evidence (PDF/CSV) to **Evidence Vault** with hash chained.
+* Add **Drill Evidence** & **Training Evidence** quick-attach under `imo-ism-cyber` controls.
+* Ensure **Build Audit Pack** includes:
+
+  * Policies (access/vendor/IR)
+  * Drills/training logs (IMO)
+  * Restore-drill logs
+  * Patch & vulnerability summaries
+  * Darktrace incidents summary
+  * SL-T compliance snapshot
+
+**Acceptance**
+
+* Audit Pack ZIP contains sections for 62443, NIST, IMO with linked evidence files and a hash manifest.
+
+## 8) Reports & KPIs
+
+* Compliance report must offer framework selection: 62443, NIST CSF, IMO/ISM.
+* Overview KPIs (site-aware):
+
+  * Zones meeting SL-T %
+  * Controls Implemented %, Evidence Coverage %
+  * Reviews On-Time %
+  * Suppliers meeting 2-4 %
+  * Drills completed (quarter) / Training coverage (crew)
+  * KEV advisories impacting assets (from Daily Intel Hub)
+
+**Acceptance**
+
+* Switching site updates all tiles and links to filtered pages.
+* Reports generate without errors and reflect current mappings.
+
+## 9) Test data & buttons
+
+* Add **Seed Frameworks** button (kept), plus:
+
+  * **Load Example Controls** (inject small demo sets for 62443 & IMO if empty; optional behind admin toggle)
+* After import, **no 404s**; all pages open.
+
+**Acceptance**
+
+* From a clean DB, “Seed Frameworks” + sample control import yields visible controls, mappings, and working reports.
+
+---
+
+### What we’ll provide
+
+* Control CSVs for 62443 core, NIST CSF summary controls, and IMO/ISM minimal set.
+* Mapping CSV (62443↔NIST↔IMO).
+* Supplier checklist evidence examples.
+
+Please implement the above and confirm:
+
+1. The four frameworks appear as cards.
+2. Control & mapping imports work (UPSERT) with row-level errors.
+3. Reports and KPIs reflect the mappings and SL-T.
+4. Audit Pack includes IMO drill/training evidence and 62443 artifacts.

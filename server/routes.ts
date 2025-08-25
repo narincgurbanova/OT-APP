@@ -13,7 +13,7 @@ import fs from "fs/promises";
 import path from "path";
 import { handleMetrics } from "./metrics";
 import * as schema from "../shared/schema";
-import { eq, sql, and, isNull, ilike } from "drizzle-orm";
+import { eq, sql, and, isNull, ilike, or, desc, like } from "drizzle-orm";
 
 // Configure multer for file uploads
 const upload = multer({
@@ -265,9 +265,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Frameworks & Controls
   app.get("/api/frameworks", authenticateToken, async (req: AuthenticatedRequest, res) => {
     try {
-      const frameworks = await storage.listFrameworks();
+      const frameworks = await db.select().from(schema.frameworks).orderBy(schema.frameworks.created_at);
       res.json(frameworks);
     } catch (error) {
+      console.error('Failed to fetch frameworks:', error);
       res.status(500).json({ error: "Failed to fetch frameworks" });
     }
   });
@@ -300,9 +301,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       const frameworks = [
         { code: "IEC62443", slug: "iec-62443", name: "IEC 62443", description: "Industrial automation and control systems security standard", version: "2018" },
-        { code: "NIST_CSF", slug: "nist-csf", name: "NIST Cybersecurity Framework", description: "Framework for improving critical infrastructure cybersecurity", version: "2.0" },
+        { code: "NIST_CSF", slug: "nist-csf-2.0", name: "NIST Cybersecurity Framework", description: "Framework for improving critical infrastructure cybersecurity", version: "2.0" },
         { code: "ISO27019", slug: "iso-27019", name: "ISO/IEC 27019", description: "Information security controls for the energy utility industry", version: "2017" },
-        { code: "DUBAI_DESC_ISR", slug: "desc-isr", name: "Dubai DESC ISR", description: "Dubai Electricity and Water Authority Information Security Requirements", version: "2023" }
+        { code: "IMO_ISM_CYBER", slug: "imo-ism-cyber", name: "IMO/ISM Cyber", description: "IMO MSC.428(98) / ISM Code cyber risk management for maritime operations", version: "2021" }
       ];
 
       const created = [];
@@ -3561,11 +3562,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           if (intelItem) {
             const [vuln] = await db.insert(schema.vulnerabilities)
               .values({
-                title: intelItem.title,
+                asset_id: intelItem.matched_assets?.[0] || 'unknown',
                 description: intelItem.summary || intelItem.title,
                 severity: intelItem.severity,
-                cvss_score: intelItem.cvss,
-                cve_id: Array.isArray(intelItem.cves) && intelItem.cves.length > 0 ? intelItem.cves[0] : null,
+                cve: Array.isArray(intelItem.cves) && intelItem.cves.length > 0 ? intelItem.cves[0] : null,
                 status: 'open',
                 source: 'threat_intelligence'
               })
@@ -3577,11 +3577,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         case 'open_incident':
           const [incident] = await db.insert(schema.incidents)
             .values({
+              site_id: req.body.site_id || 'unknown',
               title: `Threat Intelligence Alert: ${req.body.title || 'Security Advisory'}`,
               description: req.body.description || notes,
               severity: req.body.severity || 'medium',
               status: 'open',
-              source: 'threat_intelligence'
+              reported_by: req.user.id
             })
             .returning();
           ref_id = incident.id;
@@ -3590,12 +3591,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         case 'open_risk':
           const [risk] = await db.insert(schema.risks)
             .values({
-              title: `Intel Risk: ${req.body.title || 'Threat Intelligence Risk'}`,
-              description: req.body.description || notes,
-              impact: req.body.impact || 'medium',
-              likelihood: req.body.likelihood || 'medium',
-              status: 'open',
-              source: 'threat_intelligence'
+              site_id: req.body.site_id || 'unknown',
+              scenario: `Intel Risk: ${req.body.title || 'Threat Intelligence Risk'}`,
+              impact: typeof req.body.impact === 'number' ? req.body.impact : 3,
+              likelihood: typeof req.body.likelihood === 'number' ? req.body.likelihood : 3,
+              risk_score: (typeof req.body.impact === 'number' ? req.body.impact : 3) * (typeof req.body.likelihood === 'number' ? req.body.likelihood : 3),
+              owner: req.user.id,
+              next_review_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+              status: 'active'
             })
             .returning();
           ref_id = risk.id;
