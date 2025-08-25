@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import CSVImportDialog from "@/components/CSVImportDialog";
 
 interface Contact {
   id: string;
@@ -40,6 +42,8 @@ export default function Contacts() {
   const [selectedSite, setSelectedSite] = useState("all");
   const [selectedOrgType, setSelectedOrgType] = useState("all");
   const [selectedPosition, setSelectedPosition] = useState("all");
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [importType, setImportType] = useState<'organizations' | 'contacts' | 'contact-assignments'>('contacts');
 
   // Fetch sites for filtering
   const { data: sites } = useQuery({
@@ -102,10 +106,40 @@ export default function Contacts() {
           </p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" data-testid="button-import-csv">
-            <Upload className="w-4 h-4 mr-2" />
-            Import CSV
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" data-testid="button-import-csv">
+                <Upload className="w-4 h-4 mr-2" />
+                Import CSV
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem 
+                onClick={() => {
+                  setImportType('organizations');
+                  setImportDialogOpen(true);
+                }}
+              >
+                Import Organizations
+              </DropdownMenuItem>
+              <DropdownMenuItem 
+                onClick={() => {
+                  setImportType('contacts');
+                  setImportDialogOpen(true);
+                }}
+              >
+                Import Contacts
+              </DropdownMenuItem>
+              <DropdownMenuItem 
+                onClick={() => {
+                  setImportType('contact-assignments');
+                  setImportDialogOpen(true);
+                }}
+              >
+                Import Assignments
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button variant="outline" data-testid="button-export-vcard">
             <Download className="w-4 h-4 mr-2" />
             Export vCard
@@ -329,6 +363,14 @@ export default function Contacts() {
           )}
         </CardContent>
       </Card>
+
+      <CSVImportDialog
+        isOpen={importDialogOpen}
+        onClose={() => setImportDialogOpen(false)}
+        importType={importType}
+        title={`Import ${importType.replace('-', ' ').replace(/\b\w/g, l => l.toUpperCase())}`}
+        description={`Upload a CSV file to import ${importType.replace('-', ' ')}`}
+      />
     </div>
   );
 }
