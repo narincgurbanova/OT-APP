@@ -441,6 +441,200 @@ export const report_schedules = pgTable("report_schedules", {
   created_at: timestamp("created_at").notNull().default(sql`now()`)
 });
 
+// Report Runs (execution tracking)
+export const report_runs = pgTable("report_runs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  schedule_id: varchar("schedule_id").references(() => report_schedules.id, { onDelete: "cascade" }),
+  report_type: text("report_type").notNull(),
+  status: text("status").notNull().default("running"), // running, completed, failed
+  file_path: text("file_path"),
+  error_message: text("error_message"),
+  started_at: timestamp("started_at").notNull().default(sql`now()`),
+  finished_at: timestamp("finished_at")
+});
+
+// Darktrace Integration
+export const darktrace_breaches = pgTable("darktrace_breaches", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  site_id: varchar("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+  breach_id: text("breach_id").notNull(),
+  appliance_id: text("appliance_id"),
+  model_name: text("model_name").notNull(),
+  severity: text("severity").notNull(), // low, medium, high, critical
+  score: real("score").notNull(),
+  device_ip: text("device_ip"),
+  threat_description: text("threat_description"),
+  status: text("status").notNull().default("open"), // open, acknowledged, resolved
+  acknowledged_by: text("acknowledged_by"),
+  acknowledged_at: timestamp("acknowledged_at"),
+  incident_id: varchar("incident_id").references(() => incidents.id),
+  raw_data: json("raw_data"),
+  occurred_at: timestamp("occurred_at").notNull().default(sql`now()`),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+export const darktrace_config = pgTable("integration_darktrace_config", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  api_url: text("api_url").notNull(),
+  api_token: text("api_token").notNull(),
+  webhook_secret: text("webhook_secret").notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  site_mappings: json("site_mappings").notNull().default("[]"), // Array of {appliance_id, site_id}
+  created_at: timestamp("created_at").notNull().default(sql`now()`),
+  updated_at: timestamp("updated_at").notNull().default(sql`now()`)
+});
+
+// Sensors and Health Monitoring
+export const sensors = pgTable("sensors", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  site_id: varchar("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  ip: text("ip").notNull(),
+  sensor_type: text("sensor_type").notNull(), // network, asset, protocol
+  status: text("status").notNull().default("active"), // active, inactive, maintenance
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+export const sensor_status = pgTable("sensor_status", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sensor_id: varchar("sensor_id").notNull().references(() => sensors.id, { onDelete: "cascade" }),
+  last_heartbeat: timestamp("last_heartbeat").notNull(),
+  queue_age_seconds: integer("queue_age_seconds").notNull().default(0),
+  disk_free_gb: real("disk_free_gb").notNull().default(0),
+  cpu_usage: real("cpu_usage").notNull().default(0),
+  memory_usage: real("memory_usage").notNull().default(0),
+  updated_at: timestamp("updated_at").notNull().default(sql`now()`)
+});
+
+// Backups
+export const backups = pgTable("backups", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  started_at: timestamp("started_at").notNull().default(sql`now()`),
+  finished_at: timestamp("finished_at"),
+  status: text("status").notNull().default("running"), // running, completed, failed
+  artifact_path: text("artifact_path"),
+  size_bytes: integer("size_bytes"),
+  backup_type: text("backup_type").notNull().default("manual"), // manual, scheduled
+  initiated_by: text("initiated_by").notNull(),
+  error_message: text("error_message"),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// PMS (Preventive Maintenance System)
+export const pms_tasks = pgTable("pms_tasks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  site_id: varchar("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+  asset_id: varchar("asset_id").references(() => assets.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  description: text("description"),
+  procedure: text("procedure"),
+  frequency_days: integer("frequency_days").notNull(),
+  last_completed: timestamp("last_completed"),
+  next_due: timestamp("next_due").notNull(),
+  priority: text("priority").notNull().default("medium"), // low, medium, high, critical
+  status: text("status").notNull().default("scheduled"), // scheduled, in_progress, completed, overdue
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+export const pms_runs = pgTable("pms_runs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  task_id: varchar("task_id").notNull().references(() => pms_tasks.id, { onDelete: "cascade" }),
+  technician: text("technician").notNull(),
+  started_at: timestamp("started_at").notNull().default(sql`now()`),
+  completed_at: timestamp("completed_at"),
+  result: text("result"), // pass, fail, partial
+  notes: text("notes"),
+  evidence_files: json("evidence_files").notNull().default("[]"), // Array of file paths
+  next_due_calculated: timestamp("next_due_calculated"),
+  hash_chain: text("hash_chain") // For audit integrity
+});
+
+// Config and Firmware Integrity
+export const device_configs = pgTable("device_configs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  asset_id: varchar("asset_id").notNull().references(() => assets.id, { onDelete: "cascade" }),
+  version: text("version").notNull(),
+  sha256: text("sha256").notNull(),
+  taken_at: timestamp("taken_at").notNull().default(sql`now()`),
+  blob_path: text("blob_path"), // Path to stored config file
+  config_type: text("config_type").notNull().default("running"), // running, startup, backup
+  uploader: text("uploader").notNull(),
+  is_baseline: boolean("is_baseline").notNull().default(false)
+});
+
+export const firmware_hashes = pgTable("firmware_hashes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  asset_id: varchar("asset_id").notNull().references(() => assets.id, { onDelete: "cascade" }),
+  version: text("version").notNull(),
+  sha256: text("sha256").notNull(),
+  verified_at: timestamp("verified_at").notNull().default(sql`now()`),
+  verification_method: text("verification_method").notNull(), // manual, automated, vendor
+  is_official: boolean("is_official").notNull().default(false) // Vendor-verified hash
+});
+
+// Certificates Management
+export const certificates = pgTable("certificates", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  site_id: varchar("site_id").references(() => sites.id, { onDelete: "cascade" }),
+  common_name: text("common_name").notNull(),
+  subject_alt_names: json("subject_alt_names").notNull().default("[]"), // Array of SANs
+  issuer: text("issuer").notNull(),
+  serial_number: text("serial_number"),
+  not_before: timestamp("not_before").notNull(),
+  not_after: timestamp("not_after").notNull(),
+  sha256_fingerprint: text("sha256_fingerprint").notNull(),
+  location: text("location"), // Where the cert is deployed
+  cert_type: text("cert_type").notNull().default("tls"), // tls, code_signing, client_auth
+  pem_data: text("pem_data"),
+  imported_by: text("imported_by").notNull(),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Remote Access Sessions
+export const remote_sessions = pgTable("remote_sessions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  site_id: varchar("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+  user_name: text("user_name").notNull(),
+  vendor_company: text("vendor_company"),
+  source_ip: text("source_ip"),
+  target_ip: text("target_ip"),
+  target_asset: text("target_asset"),
+  started_at: timestamp("started_at").notNull(),
+  ended_at: timestamp("ended_at"),
+  session_duration: integer("session_duration"), // Duration in seconds
+  after_hours: boolean("after_hours").notNull().default(false),
+  business_justification: text("business_justification"),
+  evidence_id: varchar("evidence_id").references(() => control_evidence.id),
+  imported_from: text("imported_from"), // bastion, smx, manual
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Access Review Cycles
+export const access_review_cycles = pgTable("access_review_cycles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  description: text("description"),
+  site_id: varchar("site_id").references(() => sites.id, { onDelete: "cascade" }),
+  started_by: text("started_by").notNull(),
+  started_at: timestamp("started_at").notNull().default(sql`now()`),
+  due_date: timestamp("due_date").notNull(),
+  status: text("status").notNull().default("open"), // open, in_progress, completed
+  completed_at: timestamp("completed_at")
+});
+
+export const access_review_items = pgTable("access_review_items", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  cycle_id: varchar("cycle_id").notNull().references(() => access_review_cycles.id, { onDelete: "cascade" }),
+  user_id: varchar("user_id").notNull().references(() => users.id),
+  current_role: text("current_role").notNull(),
+  proposed_role: text("proposed_role"),
+  decision: text("decision"), // approve, modify, revoke, no_change
+  reason: text("reason"),
+  reviewer: text("reviewer"),
+  reviewed_at: timestamp("reviewed_at"),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
 // Type exports
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
@@ -505,6 +699,36 @@ export type PolicyException = typeof policy_exceptions.$inferSelect;
 export type InsertPolicyException = typeof policy_exceptions.$inferInsert;
 export type ReportSchedule = typeof report_schedules.$inferSelect;
 export type InsertReportSchedule = typeof report_schedules.$inferInsert;
+
+// New table types
+export type ReportRun = typeof report_runs.$inferSelect;
+export type InsertReportRun = typeof report_runs.$inferInsert;
+export type DarktraceBreach = typeof darktrace_breaches.$inferSelect;
+export type InsertDarktraceBreach = typeof darktrace_breaches.$inferInsert;
+export type DarktraceConfig = typeof darktrace_config.$inferSelect;
+export type InsertDarktraceConfig = typeof darktrace_config.$inferInsert;
+export type Sensor = typeof sensors.$inferSelect;
+export type InsertSensor = typeof sensors.$inferInsert;
+export type SensorStatus = typeof sensor_status.$inferSelect;
+export type InsertSensorStatus = typeof sensor_status.$inferInsert;
+export type Backup = typeof backups.$inferSelect;
+export type InsertBackup = typeof backups.$inferInsert;
+export type PMSTask = typeof pms_tasks.$inferSelect;
+export type InsertPMSTask = typeof pms_tasks.$inferInsert;
+export type PMSRun = typeof pms_runs.$inferSelect;
+export type InsertPMSRun = typeof pms_runs.$inferInsert;
+export type DeviceConfig = typeof device_configs.$inferSelect;
+export type InsertDeviceConfig = typeof device_configs.$inferInsert;
+export type FirmwareHash = typeof firmware_hashes.$inferSelect;
+export type InsertFirmwareHash = typeof firmware_hashes.$inferInsert;
+export type Certificate = typeof certificates.$inferSelect;
+export type InsertCertificate = typeof certificates.$inferInsert;
+export type RemoteSession = typeof remote_sessions.$inferSelect;
+export type InsertRemoteSession = typeof remote_sessions.$inferInsert;
+export type AccessReviewCycle = typeof access_review_cycles.$inferSelect;
+export type InsertAccessReviewCycle = typeof access_review_cycles.$inferInsert;
+export type AccessReviewItem = typeof access_review_items.$inferSelect;
+export type InsertAccessReviewItem = typeof access_review_items.$inferInsert;
 
 // Zod schemas for validation
 export const insertUserSchema = createInsertSchema(users).omit({ id: true, created_at: true });
@@ -614,6 +838,67 @@ export const insertPolicyExceptionSchema = createInsertSchema(policy_exceptions)
   created_at: true 
 });
 export const insertReportScheduleSchema = createInsertSchema(report_schedules).omit({ 
+  id: true, 
+  created_at: true 
+});
+
+// New table insert schemas
+export const insertReportRunSchema = createInsertSchema(report_runs).omit({ 
+  id: true, 
+  started_at: true 
+});
+export const insertDarktraceBreachSchema = createInsertSchema(darktrace_breaches).omit({ 
+  id: true, 
+  created_at: true,
+  occurred_at: true 
+});
+export const insertDarktraceConfigSchema = createInsertSchema(darktrace_config).omit({ 
+  id: true, 
+  created_at: true,
+  updated_at: true 
+});
+export const insertSensorSchema = createInsertSchema(sensors).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertSensorStatusSchema = createInsertSchema(sensor_status).omit({ 
+  id: true, 
+  updated_at: true 
+});
+export const insertBackupSchema = createInsertSchema(backups).omit({ 
+  id: true, 
+  started_at: true,
+  created_at: true 
+});
+export const insertPMSTaskSchema = createInsertSchema(pms_tasks).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertPMSRunSchema = createInsertSchema(pms_runs).omit({ 
+  id: true, 
+  started_at: true 
+});
+export const insertDeviceConfigSchema = createInsertSchema(device_configs).omit({ 
+  id: true, 
+  taken_at: true 
+});
+export const insertFirmwareHashSchema = createInsertSchema(firmware_hashes).omit({ 
+  id: true, 
+  verified_at: true 
+});
+export const insertCertificateSchema = createInsertSchema(certificates).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertRemoteSessionSchema = createInsertSchema(remote_sessions).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertAccessReviewCycleSchema = createInsertSchema(access_review_cycles).omit({ 
+  id: true, 
+  started_at: true 
+});
+export const insertAccessReviewItemSchema = createInsertSchema(access_review_items).omit({ 
   id: true, 
   created_at: true 
 });

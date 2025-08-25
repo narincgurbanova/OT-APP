@@ -1,0 +1,202 @@
+“Wire up all new sidebar sections”
+
+Goal
+Convert the new sidebar pages from stubs to fully working modules with APIs, DB tables, KPIs, and badge updates. Keep RBAC and audit logging on all writes.
+
+1) Detection & Response — NDR (Darktrace)
+
+Tables: darktrace_breaches, integration_darktrace_config
+
+Endpoints:
+
+POST /api/integrations/darktrace/config + GET
+
+POST /api/integrations/darktrace/webhook (verify X-Webhook-Secret; map appliance→site; upsert breach)
+
+GET /api/ndr/darktrace/breaches?site&severity&status&from&to
+
+POST /api/ndr/darktrace/:id/promote-incident (creates Incident + back-link)
+
+UI: list with filters (site/severity/status/date), “Promote to Incident”
+
+Badge: /ndr/darktrace = open breaches count
+
+DoD: webhook adds a breach; list updates; “Promote to Incident” creates an incident and increments Incidents badge.
+
+2) Operations — Site & Sensor Health
+
+Tables: sensors (id, site_id, name, ip), sensor_status (sensor_id, last_heartbeat, queue_age_s, disk_free_gb)
+
+Endpoints: GET /api/health/sites, GET /api/health/sensors
+
+UI KPIs: heartbeat OK %, avg queue age, disk headroom; last KPI job, last backup job
+
+DoD: dashboard shows both sites with green/yellow/red indicators; missing heartbeat flips to red.
+
+3) Operations — Jobs & Backups
+
+Tables: backups (started_at, finished_at, status, artifact_path, size_bytes), reuse job_state
+
+Endpoints: GET /api/backups, POST /api/backups/run (manual), POST /api/backups/restore-test
+
+Badge: status pill (ok/warn/fail) based on last run + 30-day success %
+
+DoD: manual backup creates an entry; restore test returns PASS/FAIL and logs to KPIs.
+
+4) Operations — Report Scheduler
+
+Tables: report_schedules (site, type, cron, recipients, enabled), report_runs
+
+Endpoints: GET/POST /api/reports/schedules, POST /api/reports/run-now
+
+Behavior: generate Executive (monthly) and Compliance (quarterly) to Evidence Vault; email link
+
+DoD: schedule appears with next/last run; “Run now” drops a PDF into Evidence Vault.
+
+5) Operations — PMS (Maintenance)
+
+(If not fully done yet; else just hook KPIs/badges)
+
+Tables: pms_tasks, pms_runs (hash chain), pms_job_state
+
+Endpoints: GET/POST /api/pms/tasks, POST /api/pms/tasks/:id/run/start, /attach, /finish
+
+KPIs: % on-time, overdue count, evidence completeness %
+
+Badge: /pms = overdue tasks
+
+DoD: can run a task end-to-end with evidence; badge updates; PMS KPIs show on dashboard.
+
+6) Assurance — Config & Firmware Integrity
+
+Tables: device_configs (asset_id, version, sha256, taken_at, blob_path), firmware_hashes (asset_id, version, sha256)
+
+Endpoints: POST /api/configs/upload, GET /api/configs/:asset/history, GET /api/configs/:asset/diff?old=new
+
+UI: per-asset baseline, last change, “View diff”
+
+KPIs: devices with current baseline %, drift events
+
+DoD: upload two config versions → diff view renders; drift increments when change occurs.
+
+7) Assurance — Certificates & Keys
+
+Tables: certificates (site, cn, san, issuer, not_before, not_after, sha256, location)
+
+Endpoints: POST /api/certificates/import (PEM/JSON), GET /api/certificates/expiring?days=30|90
+
+Badge: number expiring ≤30 days
+
+DoD: import test certs; expiring list and badge show counts; CSV export works.
+
+8) Assurance — Audit Seals
+
+Tables: audit_seals (date, hash, prev_hash, created_by)
+
+Jobs: nightly seal: hash of that day’s audit_log + chain
+
+Endpoints: POST /api/audit/seal/today, GET /api/audit/seals, POST /api/audit/verify
+
+Badge: Chain OK/FAIL
+
+DoD: build seals over last 7 days; verify returns OK; badge shows OK.
+
+9) Access — Remote Access Sessions
+
+Tables: remote_sessions (site, user/vendor, start_at, end_at, target, after_hours, evidence_id?)
+
+Endpoints: POST /api/remote-sessions/import (bastion/SMX CSV), GET /api/remote-sessions?site&after_hours
+
+UI: list + filters; link evidence; export CSV
+
+DoD: import CSV; after-hours filter shows sessions; attach evidence.
+
+10) Access — Access Review
+
+Tables: access_review_cycles, access_review_items (user, role, decision, reason, reviewer)
+
+Endpoints: POST /api/access-review/cycles, GET /api/access-review/cycles/:id, POST /api/access-review/items/:id/decision
+
+UI: open cycle, reviewer decisions, export
+
+DoD: start a cycle; record decisions; export results.
+
+11) Visibility — Baseline & Drift Board
+
+Source: reuse Events/Policies with types: new_asset, protocol_violation, after_hours, firmware_change
+
+Endpoints: GET /api/policies/drift/summary?site&period
+
+UI: group by conduit/policy; “accept as baseline” opens Exception/MoC workflow
+
+DoD: ingest flows; drift board shows violations; accepting creates an Exception record.
+
+12) Visibility — Topology Map
+
+Source: zones, conduits, assets; allowlist stats
+
+Endpoints: GET /api/topology (nodes/edges JSON), GET /api/conduits/stats
+
+UI: interactive map; color by SL-T compliance
+
+DoD: map renders both sites; clicking a conduit shows allowed vs observed protocols.
+
+13) Admin — Integrations (incl. Darktrace Connector entry)
+
+UI: cards for SMTP, Syslog/SIEM, SSO (OIDC/SAML), ServiceNow/Jira, Darktrace
+
+Endpoints: /api/integrations/* save masked secrets; “Test” actions
+
+DoD: save settings; test buttons return success/fail; secrets masked in GET.
+
+14) Nav Badges API (already present)
+
+Ensure it recomputes on state change (cache invalidation on: vulns PUT, incident create, backup run, PMS finish, Darktrace webhook, seal verify, cert import)
+
+DoD: each action updates its badge within one refresh or via WS/poll.
+
+Global requirements
+
+RBAC enforced server-side (403 on disallowed endpoints)
+
+All writes audited with before/after JSON diffs
+
+SPA fallback remains for deep links (no 404 on refresh)
+
+Errors return JSON with message for toasts
+
+Quick acceptance checklist you can run
+
+Admin sees every section; Viewer cannot open /integrations (403).
+
+Darktrace webhook creates an open breach and increments NDR badge; “Promote to Incident” works.
+
+Backups manual run + restore test → badge flips ✔ and entry appears.
+
+PMS overdue count drops when a run is finished with evidence.
+
+Configs diff view shows changes between two uploads.
+
+Certificates import shows expiring ≤30/≤90 day counts and nav badge.
+
+Audit Seals verify returns OK; badge shows OK.
+
+Remote Sessions import lists after-hours sessions; link evidence.
+
+Access Review cycle captures decisions and exports CSV.
+
+Drift Board shows new violations after flow ingest; accepting creates an Exception.
+
+Topology map clickable; conduit stats show allowlists vs observed.
+
+(Optional) Extra sections to add later
+
+Threat Advisories (ICS-CERT/vendor) with asset/firmware matching
+
+EOL / Lifecycle tracker for PLC/HMI/OS
+
+Safety & SMS mapping (IMO MSC.428)
+
+OT Scorecard for execs (controls %, evidence %, SL-T %, backups/drills, PMS on-time, MTTD/MTTR)
+
+Data Flow Approvals (mini-MoC for new inter-zone paths)

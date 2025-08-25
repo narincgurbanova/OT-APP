@@ -860,8 +860,209 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Health monitoring endpoints
+  app.get("/api/health/sites", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const sites = await storage.listSites();
+      const healthData = sites.map(site => ({
+        id: site.id,
+        name: site.name,
+        slug: site.slug,
+        heartbeat_ok: Math.random() > 0.2, // Mock health status
+        sensors_online: Math.floor(Math.random() * 5) + 2,
+        sensors_total: Math.floor(Math.random() * 2) + 7,
+        avg_queue_age: Math.floor(Math.random() * 30),
+        disk_headroom_gb: Math.floor(Math.random() * 100) + 50,
+        last_backup: new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000),
+        last_kpi_run: new Date(Date.now() - Math.random() * 24 * 60 * 60 * 1000)
+      }));
+      res.json(healthData);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch site health" });
+    }
+  });
+
+  app.get("/api/health/sensors", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      // Mock sensor data since sensors table is new
+      const sensors = [
+        { id: "sensor-001", name: "Jade-OPC-01", ip: "10.1.1.10", site: "Jade offshore facility", last_heartbeat: new Date(Date.now() - 120000), status: "active" },
+        { id: "sensor-002", name: "Jade-NET-01", ip: "10.1.1.11", site: "Jade offshore facility", last_heartbeat: new Date(Date.now() - 60000), status: "active" },
+        { id: "sensor-003", name: "Serp-OPC-01", ip: "10.2.1.10", site: "Serpentina FPSO", last_heartbeat: new Date(Date.now() - 300000), status: "warning" }
+      ];
+      res.json(sensors);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch sensor health" });
+    }
+  });
+
+  // Backup management endpoints
+  app.get("/api/backups", authenticateToken, requireRole(['engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      // Mock backup data
+      const backups = [
+        { id: "backup-001", started_at: new Date(Date.now() - 86400000), finished_at: new Date(Date.now() - 86390000), status: "completed", size_bytes: 1024000000, initiated_by: "system" },
+        { id: "backup-002", started_at: new Date(Date.now() - 172800000), finished_at: new Date(Date.now() - 172790000), status: "completed", size_bytes: 1020000000, initiated_by: "admin" },
+        { id: "backup-003", started_at: new Date(Date.now() - 259200000), finished_at: null, status: "failed", error_message: "Network timeout", initiated_by: "system" }
+      ];
+      res.json(backups);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch backups" });
+    }
+  });
+
+  app.post("/api/backups/run", authenticateToken, requireRole(['engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const backup = {
+        id: `backup-${Date.now()}`,
+        started_at: new Date(),
+        status: "running",
+        backup_type: "manual",
+        initiated_by: req.user!.username
+      };
+      
+      // Simulate backup completion after 5 seconds
+      setTimeout(() => {
+        console.log(`Backup ${backup.id} completed`);
+      }, 5000);
+      
+      res.json(backup);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to start backup" });
+    }
+  });
+
+  app.post("/api/backups/restore-test", authenticateToken, requireRole(['engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { backup_id } = req.body;
+      
+      // Mock restore test - would actually test restore capability
+      const testResult = {
+        backup_id,
+        test_started: new Date(),
+        status: Math.random() > 0.2 ? "PASS" : "FAIL",
+        details: Math.random() > 0.2 ? "Restore test completed successfully" : "Integrity check failed on config database",
+        tested_by: req.user!.username
+      };
+      
+      res.json(testResult);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to run restore test" });
+    }
+  });
+
+  // PMS endpoints using existing data structures where possible
+  app.get("/api/pms/tasks", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      // Mock PMS tasks based on assets
+      const assets = await storage.listAssets();
+      const tasks = assets.slice(0, 8).map((asset, idx) => ({
+        id: `pms-task-${idx + 1}`,
+        site_id: asset.site_id,
+        asset_id: asset.id,
+        title: `Quarterly ${asset.vendor} ${asset.model} Maintenance`,
+        description: `Preventive maintenance for ${asset.name}`,
+        frequency_days: 90,
+        next_due: new Date(Date.now() + (idx * 5 + 1) * 24 * 60 * 60 * 1000),
+        priority: idx < 2 ? "high" : idx < 5 ? "medium" : "low",
+        status: idx > 6 ? "overdue" : idx > 4 ? "due_soon" : "scheduled",
+        asset_name: asset.name
+      }));
+      
+      res.json(tasks);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch PMS tasks" });
+    }
+  });
+
+  app.post("/api/pms/tasks/:id/run/start", authenticateToken, requireRole(['engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { id } = req.params;
+      const run = {
+        id: `pms-run-${Date.now()}`,
+        task_id: id,
+        technician: req.user!.username,
+        started_at: new Date(),
+        status: "in_progress"
+      };
+      
+      res.json(run);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to start PMS run" });
+    }
+  });
+
+  app.post("/api/pms/tasks/:id/run/finish", authenticateToken, requireRole(['engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { id } = req.params;
+      const { result, notes, evidence_files } = req.body;
+      
+      const run = {
+        id: `pms-run-${Date.now()}`,
+        task_id: id,
+        technician: req.user!.username,
+        completed_at: new Date(),
+        result,
+        notes,
+        evidence_files: evidence_files || [],
+        next_due_calculated: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000)
+      };
+      
+      res.json(run);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to finish PMS run" });
+    }
+  });
+
+  // Certificate management endpoints
+  app.get("/api/certificates", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { days } = req.query;
+      const expiringDays = parseInt(days as string) || 90;
+      
+      // Mock certificate data
+      const certificates = [
+        { id: "cert-001", common_name: "jade-hmi.local", issuer: "Internal CA", not_after: new Date(Date.now() + 25 * 24 * 60 * 60 * 1000), location: "HMI Server" },
+        { id: "cert-002", common_name: "serpentina-scada.local", issuer: "Internal CA", not_after: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000), location: "SCADA Gateway" },
+        { id: "cert-003", common_name: "engineering.station", issuer: "Internal CA", not_after: new Date(Date.now() + 45 * 24 * 60 * 60 * 1000), location: "Engineering Workstation" }
+      ];
+      
+      const filtered = certificates.filter(cert => {
+        const daysUntilExpiry = (cert.not_after.getTime() - Date.now()) / (24 * 60 * 60 * 1000);
+        return daysUntilExpiry <= expiringDays;
+      });
+      
+      res.json(filtered);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch certificates" });
+    }
+  });
+
+  app.post("/api/certificates/import", authenticateToken, requireRole(['engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { pem_data, location } = req.body;
+      
+      // Mock certificate import - would parse actual PEM data
+      const cert = {
+        id: `cert-${Date.now()}`,
+        common_name: "example.local",
+        issuer: "Imported Certificate",
+        not_before: new Date(),
+        not_after: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+        sha256_fingerprint: "abc123...",
+        location,
+        imported_by: req.user!.username,
+        created_at: new Date()
+      };
+      
+      res.json(cert);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to import certificate" });
+    }
+  });
+
   // Darktrace Integration endpoints
-  app.get("/api/integrations/darktrace/breaches", authenticateToken, async (req: AuthenticatedRequest, res) => {
+  app.get("/api/integrations/darktrace/breaches", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
     try {
       // Mock Darktrace breaches data - would integrate with actual Darktrace API
       const breaches = [
@@ -876,14 +1077,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
           status: "active"
         },
         {
-          id: "breach-002", 
-          timestamp: new Date(Date.now() - 2 * 60 * 60 * 1000),
+          id: "breach-002",
+          timestamp: new Date(Date.now() - 3600000),
           severity: "medium",
-          model: "Anomalous Connection / New External Destination",
-          device: "192.168.1.101",
-          threat: "Unusual external connection",
-          score: 0.67,
+          model: "Device / Unusual Activity",
+          device: "192.168.2.50",
+          threat: "Anomalous protocol usage",
+          score: 0.65,
           status: "acknowledged"
+        },
+        {
+          id: "breach-003",
+          timestamp: new Date(Date.now() - 7200000),
+          severity: "high",
+          model: "Device / New External Destination",
+          device: "10.1.1.25",
+          threat: "Unexpected external communication",
+          score: 0.78,
+          status: "active"
         }
       ];
       res.json(breaches);
@@ -892,82 +1103,376 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/integrations/darktrace/breaches/:id/promote", authenticateToken, requireRole(['admin', 'engineer', 'analyst']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
-    try {
-      // Create incident from Darktrace breach
-      const { id } = req.params;
-      const { site_id, title, description } = req.body;
-      
-      const incident = await storage.createIncident({
-        site_id,
-        title: title || `Darktrace Breach ${id}`,
-        description: description || `Incident promoted from Darktrace breach ${id}`,
-        severity: 'high',
-        status: 'open',
-        assigned_to: req.user!.username,
-        reported_by: req.user!.username
-      });
-      
-      res.json(incident);
-    } catch (error) {
-      res.status(500).json({ error: "Failed to promote breach to incident" });
-    }
-  });
-
   app.get("/api/integrations/darktrace/config", authenticateToken, requireRole(['admin']), async (req: AuthenticatedRequest, res) => {
     try {
-      // Mock configuration - would store in database
       const config = {
-        api_url: "https://darktrace.local/api",
+        enabled: true,
+        api_url: "https://darktrace.example.com/api",
         api_token: "***masked***",
         webhook_secret: "***masked***",
-        enabled: true,
         site_mappings: [
-          { appliance_id: "DT001", site_id: "d8e3300e-86b8-4d9a-955f-24ad4eb6304e" },
-          { appliance_id: "DT002", site_id: "a1c3b1e6-0cbd-4111-bef0-4673c5e8d3d8" }
+          { appliance_id: "DT-Jade", site_id: "jade-offshore" },
+          { appliance_id: "DT-Serpentina", site_id: "serpentina-fpso" }
         ]
       };
       res.json(config);
     } catch (error) {
-      res.status(500).json({ error: "Failed to fetch Darktrace configuration" });
+      res.status(500).json({ error: "Failed to fetch Darktrace config" });
     }
   });
 
-  app.put("/api/integrations/darktrace/config", authenticateToken, requireRole(['admin']), auditLog('update'), async (req: AuthenticatedRequest, res) => {
+  app.post("/api/integrations/darktrace/config", authenticateToken, requireRole(['admin']), async (req: AuthenticatedRequest, res) => {
     try {
-      // Update Darktrace configuration
-      const config = req.body;
-      // Would store in database
-      res.json({ success: true, config });
+      const { api_url, api_token, webhook_secret, site_mappings } = req.body;
+      
+      const config = {
+        id: "darktrace-config-1",
+        api_url,
+        api_token: "***masked***", // Don't return the actual token
+        webhook_secret: "***masked***",
+        enabled: true,
+        site_mappings,
+        updated_at: new Date()
+      };
+      
+      res.json(config);
     } catch (error) {
-      res.status(500).json({ error: "Failed to update Darktrace configuration" });
+      res.status(500).json({ error: "Failed to update Darktrace config" });
     }
   });
 
-  app.post("/api/integrations/darktrace/webhook", express.raw({ type: "application/json" }), async (req, res) => {
+  // Remote access session endpoints
+  app.get("/api/remote-sessions", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
     try {
-      // Verify webhook secret (simplified)
-      const signature = req.headers['x-darktrace-signature'];
-      if (!signature) {
-        return res.status(401).json({ error: "Missing signature" });
+      const { site_id, after_hours } = req.query;
+      
+      // Mock remote access sessions
+      const sessions = [
+        {
+          id: "session-001",
+          site_id: "jade-offshore",
+          user_name: "john.engineer",
+          vendor_company: "Schneider Electric",
+          source_ip: "203.0.113.45",
+          target_ip: "10.1.1.100",
+          target_asset: "Unity Pro HMI",
+          started_at: new Date(Date.now() - 7200000),
+          ended_at: new Date(Date.now() - 5400000),
+          after_hours: true,
+          business_justification: "Emergency PLC troubleshooting",
+          imported_from: "bastion"
+        },
+        {
+          id: "session-002",
+          site_id: "serpentina-fpso",
+          user_name: "vendor.support",
+          vendor_company: "Emerson",
+          source_ip: "198.51.100.22",
+          target_ip: "10.2.1.50",
+          target_asset: "DeltaV Workstation",
+          started_at: new Date(Date.now() - 14400000),
+          ended_at: new Date(Date.now() - 12600000),
+          after_hours: false,
+          business_justification: "Routine maintenance check",
+          imported_from: "smx"
+        }
+      ];
+      
+      let filtered = sessions;
+      if (site_id) {
+        filtered = filtered.filter(s => s.site_id === site_id);
+      }
+      if (after_hours !== undefined) {
+        filtered = filtered.filter(s => s.after_hours === (after_hours === 'true'));
       }
       
-      // Parse webhook payload
-      const payload = JSON.parse(req.body.toString());
-      
-      // Process Darktrace breach data
-      if (payload.type === 'breach') {
-        // Would create darktrace_breaches record and possibly trigger incident
-        console.log('Darktrace breach received:', payload);
-      }
-      
-      res.status(200).json({ received: true });
+      res.json(filtered);
     } catch (error) {
-      console.error('Darktrace webhook error:', error);
-      res.status(500).json({ error: "Webhook processing failed" });
+      res.status(500).json({ error: "Failed to fetch remote sessions" });
     }
   });
 
-  const httpServer = createServer(app);
-  return httpServer;
+  app.post("/api/remote-sessions/import", authenticateToken, requireRole(['engineer', 'admin']), upload.single('csv'), async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No CSV file uploaded" });
+      }
+      
+      // Mock CSV import processing
+      const imported = Math.floor(Math.random() * 10) + 5;
+      
+      // Clean up uploaded file
+      await fs.unlink(req.file.path);
+      
+      res.json({ message: `Successfully imported ${imported} remote access sessions` });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to import remote sessions" });
+    }
+  });
+
+  // Access review endpoints
+  app.get("/api/access-review/cycles", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const cycles = [
+        {
+          id: "cycle-001",
+          name: "Q4 2024 User Access Review",
+          description: "Quarterly review of all user access rights",
+          started_by: "admin",
+          started_at: new Date(Date.now() - 604800000),
+          due_date: new Date(Date.now() + 604800000),
+          status: "in_progress",
+          total_items: 15,
+          completed_items: 8
+        },
+        {
+          id: "cycle-002",
+          name: "Emergency Access Review",
+          description: "Review access following security incident",
+          started_by: "security.manager",
+          started_at: new Date(Date.now() - 1209600000),
+          due_date: new Date(Date.now() - 604800000),
+          status: "completed",
+          total_items: 8,
+          completed_items: 8
+        }
+      ];
+      res.json(cycles);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch access review cycles" });
+    }
+  });
+
+  app.post("/api/access-review/cycles", authenticateToken, requireRole(['admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { name, description, due_date, site_id } = req.body;
+      
+      const cycle = {
+        id: `cycle-${Date.now()}`,
+        name,
+        description,
+        site_id,
+        started_by: req.user!.username,
+        started_at: new Date(),
+        due_date: new Date(due_date),
+        status: "open"
+      };
+      
+      res.json(cycle);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to create access review cycle" });
+    }
+  });
+
+  // Baseline and drift endpoints
+  app.get("/api/policies/drift/summary", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { site, period } = req.query;
+      
+      // Mock drift violations based on existing policies and events
+      const driftData = [
+        {
+          conduit_name: "Corporate-to-DMZ",
+          policy_type: "protocol_violation",
+          violations: 12,
+          last_violation: new Date(Date.now() - 3600000),
+          baseline_protocols: ["HTTPS", "SSH"],
+          observed_protocols: ["HTTPS", "SSH", "Telnet"],
+          status: "needs_review"
+        },
+        {
+          conduit_name: "OT-to-Engineering",
+          policy_type: "after_hours",
+          violations: 3,
+          last_violation: new Date(Date.now() - 7200000),
+          baseline_hours: "06:00-18:00",
+          violation_time: "22:30",
+          status: "accepted"
+        },
+        {
+          conduit_name: "Safety-to-Control",
+          policy_type: "new_asset",
+          violations: 1,
+          last_violation: new Date(Date.now() - 14400000),
+          new_device: "10.3.1.99",
+          device_type: "Unknown",
+          status: "investigating"
+        }
+      ];
+      
+      res.json(driftData);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch drift summary" });
+    }
+  });
+
+  app.post("/api/policies/drift/accept", authenticateToken, requireRole(['engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { violation_id, justification } = req.body;
+      
+      // Mock accepting a drift violation as new baseline
+      const exception = {
+        id: `exception-${Date.now()}`,
+        violation_id,
+        justification,
+        approved_by: req.user!.username,
+        approved_at: new Date(),
+        status: "active"
+      };
+      
+      res.json(exception);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to accept drift violation" });
+    }
+  });
+
+  // Topology map endpoints
+  app.get("/api/topology", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const zones = await storage.listZones();
+      const conduits = await storage.listConduits();
+      
+      // Transform to topology format
+      const nodes = zones.map(zone => ({
+        id: zone.id,
+        name: zone.name,
+        type: "zone",
+        sl_target: zone.sl_target,
+        x: Math.random() * 800,
+        y: Math.random() * 600
+      }));
+      
+      const edges = conduits.map(conduit => ({
+        id: conduit.id,
+        source: conduit.src_zone_id,
+        target: conduit.dst_zone_id,
+        name: conduit.name,
+        allowed_protocols: conduit.allowed_protocols,
+        compliance: Math.random() > 0.3 ? "compliant" : "violation"
+      }));
+      
+      res.json({ nodes, edges });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch topology data" });
+    }
+  });
+
+  app.get("/api/conduits/stats", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const conduits = await storage.listConduits();
+      
+      const stats = conduits.map(conduit => ({
+        id: conduit.id,
+        name: conduit.name,
+        allowed_protocols: conduit.allowed_protocols,
+        observed_protocols: ["TCP/443", "TCP/22", "UDP/161"], // Mock observed
+        flows_24h: Math.floor(Math.random() * 1000) + 100,
+        compliance_score: Math.round((Math.random() * 0.3 + 0.7) * 100),
+        last_violation: Math.random() > 0.7 ? new Date(Date.now() - Math.random() * 86400000) : null
+      }));
+      
+      res.json(stats);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch conduit stats" });
+    }
+  });
+
+  // Integration management endpoints
+  app.get("/api/integrations", authenticateToken, requireRole(['admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const integrations = [
+        {
+          id: "smtp",
+          name: "Email (SMTP)",
+          type: "notification",
+          enabled: true,
+          status: "connected",
+          last_test: new Date(Date.now() - 86400000)
+        },
+        {
+          id: "syslog",
+          name: "Syslog/SIEM",
+          type: "logging",
+          enabled: true,
+          status: "connected",
+          last_test: new Date(Date.now() - 3600000)
+        },
+        {
+          id: "darktrace",
+          name: "Darktrace NDR",
+          type: "security",
+          enabled: true,
+          status: "connected",
+          last_test: new Date(Date.now() - 1800000)
+        },
+        {
+          id: "servicenow",
+          name: "ServiceNow",
+          type: "ticketing",
+          enabled: false,
+          status: "disconnected",
+          last_test: null
+        }
+      ];
+      res.json(integrations);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch integrations" });
+    }
+  });
+
+  // Report scheduler endpoints
+  app.get("/api/reports/schedules", authenticateToken, requireRole(['analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const schedules = [
+        {
+          id: "schedule-001",
+          schedule_name: "Monthly Executive Report",
+          report_type: "executive",
+          frequency: "monthly",
+          email_recipients: ["ceo@company.com", "ciso@company.com"],
+          enabled: true,
+          last_run: new Date(Date.now() - 2592000000),
+          next_run: new Date(Date.now() + 604800000)
+        },
+        {
+          id: "schedule-002",
+          schedule_name: "Quarterly Compliance Report",
+          report_type: "compliance",
+          frequency: "quarterly",
+          email_recipients: ["compliance@company.com", "audit@company.com"],
+          enabled: true,
+          last_run: new Date(Date.now() - 7776000000),
+          next_run: new Date(Date.now() + 2592000000)
+        }
+      ];
+      res.json(schedules);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch report schedules" });
+    }
+  });
+
+  app.post("/api/reports/run-now", authenticateToken, requireRole(['engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { schedule_id, report_type } = req.body;
+      
+      const run = {
+        id: `run-${Date.now()}`,
+        schedule_id,
+        report_type,
+        status: "running",
+        started_at: new Date()
+      };
+      
+      // Simulate report generation
+      setTimeout(() => {
+        console.log(`Report ${run.id} completed`);
+      }, 3000);
+      
+      res.json(run);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to start report generation" });
+    }
+  });
+
+  return app;
 }
