@@ -101,6 +101,59 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Prometheus metrics endpoint
   app.get("/metrics", handleMetrics);
 
+  // Navigation badges endpoint
+  app.get("/api/nav/badges", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const badges = [];
+      
+      // Get vulnerabilities count
+      const allAssets = await storage.listAssets();
+      let vulnerabilityCount = 0;
+      for (const asset of allAssets) {
+        const vulns = await storage.listVulnerabilities(asset.id);
+        vulnerabilityCount += vulns.filter(v => v.status === 'open').length;
+      }
+      if (vulnerabilityCount > 0) {
+        badges.push({ path: "/vulnerabilities", count: vulnerabilityCount });
+      }
+      
+      // Get events count (last 24h)
+      const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const allEvents = await storage.listEvents(undefined, 1000);
+      const recentEvents = allEvents.filter(e => e.occurred_at && e.occurred_at > yesterday);
+      if (recentEvents.length > 0) {
+        badges.push({ path: "/events", count: recentEvents.length });
+      }
+      
+      // Get incidents count (active)
+      const allIncidents = await storage.listIncidents();
+      const activeIncidents = allIncidents.filter(i => i.status === 'open' || i.status === 'investigating');
+      if (activeIncidents.length > 0) {
+        badges.push({ path: "/incidents", count: activeIncidents.length });
+      }
+      
+      // Backup status
+      badges.push({ path: "/backups", status: "ok" });
+      
+      // Audit seals status
+      badges.push({ path: "/audit/seals", status: "ok" });
+      
+      // Certificates (mock - would check expiring in 30 days)
+      badges.push({ path: "/certificates", count: 3 });
+      
+      // PMS (mock - would check overdue maintenance)
+      badges.push({ path: "/pms", count: 4 });
+      
+      // Darktrace (mock - would check recent breaches)
+      badges.push({ path: "/ndr/darktrace", count: 5 });
+      
+      res.json(badges);
+    } catch (error) {
+      console.error("Failed to fetch navigation badges:", error);
+      res.status(500).json({ error: "Failed to fetch badges" });
+    }
+  });
+
   // Dashboard endpoints
   app.get("/api/dashboard/stats", authenticateToken, async (req: AuthenticatedRequest, res) => {
     try {
@@ -804,6 +857,114 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Flow ingestion error:", error);
       res.status(500).json({ error: "Flow ingestion failed", details: error instanceof Error ? error.message : "Unknown error" });
+    }
+  });
+
+  // Darktrace Integration endpoints
+  app.get("/api/integrations/darktrace/breaches", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      // Mock Darktrace breaches data - would integrate with actual Darktrace API
+      const breaches = [
+        {
+          id: "breach-001",
+          timestamp: new Date(),
+          severity: "high",
+          model: "Device / Suspicious SMB",
+          device: "192.168.1.100",
+          threat: "Lateral movement detected",
+          score: 0.85,
+          status: "active"
+        },
+        {
+          id: "breach-002", 
+          timestamp: new Date(Date.now() - 2 * 60 * 60 * 1000),
+          severity: "medium",
+          model: "Anomalous Connection / New External Destination",
+          device: "192.168.1.101",
+          threat: "Unusual external connection",
+          score: 0.67,
+          status: "acknowledged"
+        }
+      ];
+      res.json(breaches);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch Darktrace breaches" });
+    }
+  });
+
+  app.post("/api/integrations/darktrace/breaches/:id/promote", authenticateToken, requireRole(['admin', 'engineer', 'analyst']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
+    try {
+      // Create incident from Darktrace breach
+      const { id } = req.params;
+      const { site_id, title, description } = req.body;
+      
+      const incident = await storage.createIncident({
+        site_id,
+        title: title || `Darktrace Breach ${id}`,
+        description: description || `Incident promoted from Darktrace breach ${id}`,
+        severity: 'high',
+        status: 'open',
+        assignee: req.user!.username,
+        source: 'darktrace'
+      });
+      
+      res.json(incident);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to promote breach to incident" });
+    }
+  });
+
+  app.get("/api/integrations/darktrace/config", authenticateToken, requireRole(['admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      // Mock configuration - would store in database
+      const config = {
+        api_url: "https://darktrace.local/api",
+        api_token: "***masked***",
+        webhook_secret: "***masked***",
+        enabled: true,
+        site_mappings: [
+          { appliance_id: "DT001", site_id: "d8e3300e-86b8-4d9a-955f-24ad4eb6304e" },
+          { appliance_id: "DT002", site_id: "a1c3b1e6-0cbd-4111-bef0-4673c5e8d3d8" }
+        ]
+      };
+      res.json(config);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch Darktrace configuration" });
+    }
+  });
+
+  app.put("/api/integrations/darktrace/config", authenticateToken, requireRole(['admin']), auditLog('update'), async (req: AuthenticatedRequest, res) => {
+    try {
+      // Update Darktrace configuration
+      const config = req.body;
+      // Would store in database
+      res.json({ success: true, config });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to update Darktrace configuration" });
+    }
+  });
+
+  app.post("/api/integrations/darktrace/webhook", express.raw({ type: "application/json" }), async (req, res) => {
+    try {
+      // Verify webhook secret (simplified)
+      const signature = req.headers['x-darktrace-signature'];
+      if (!signature) {
+        return res.status(401).json({ error: "Missing signature" });
+      }
+      
+      // Parse webhook payload
+      const payload = JSON.parse(req.body.toString());
+      
+      // Process Darktrace breach data
+      if (payload.type === 'breach') {
+        // Would create darktrace_breaches record and possibly trigger incident
+        console.log('Darktrace breach received:', payload);
+      }
+      
+      res.status(200).json({ received: true });
+    } catch (error) {
+      console.error('Darktrace webhook error:', error);
+      res.status(500).json({ error: "Webhook processing failed" });
     }
   });
 

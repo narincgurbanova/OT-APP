@@ -1,0 +1,202 @@
+Sweet — here’s a **copy-paste message** you can send to Replit to add **all** the new sidebar sections (incl. Darktrace) and make sure there are no 404s.
+
+---
+
+**Please upgrade the sidebar to the OT layout + add routes, stubs, RBAC, and badges**
+
+**Goal**
+Replace the current sidebar with the full OT version below, add routes (with stub pages so nothing 404s), wire RBAC visibility, and lightweight badge counters. Include Darktrace ops + config pages.
+
+---
+
+### 1) Replace sidebar config
+
+Create/overwrite `src/config/sidebar.ts`:
+
+```ts
+export const NAV = [
+  { label: "Overview", path: "/", icon: "LayoutDashboard" },
+
+  { heading: "Governance" },
+  { label: "Frameworks & Controls", path: "/frameworks", icon: "LibraryBig" },
+  { label: "Evidence Vault", path: "/evidence", icon: "FileText" },
+  { label: "Exceptions (MoC)", path: "/exceptions", icon: "AlertTriangle" },
+
+  { heading: "Risk & Assets" },
+  { label: "Risk Register", path: "/risks", icon: "Shield" },
+  { label: "Asset Inventory", path: "/assets", icon: "Server" },
+  { label: "Vulnerabilities", path: "/vulnerabilities", icon: "Bug" },
+  { label: "Network Segmentation", path: "/segmentation", icon: "GitBranch" },
+
+  { heading: "Detection & Response" },
+  { label: "Events & Policies", path: "/events", icon: "Bell" },
+  { label: "NDR (Darktrace)", path: "/ndr/darktrace", icon: "Radar" },
+  { label: "Incidents", path: "/incidents", icon: "Flame" },
+  { label: "Patch Campaigns", path: "/patches", icon: "Wrench" },
+
+  { heading: "Operations" },
+  { label: "Site & Sensor Health", path: "/health", icon: "Activity" },
+  { label: "Jobs & Backups", path: "/backups", icon: "Database" },
+  { label: "Report Scheduler", path: "/reports/schedules", icon: "CalendarClock" },
+  { label: "PMS (Maintenance)", path: "/pms", icon: "ClipboardCheck" },
+
+  { heading: "Assurance" },
+  { label: "Config & Firmware Integrity", path: "/integrity", icon: "FileDiff" },
+  { label: "Certificates & Keys", path: "/certificates", icon: "KeyRound" },
+  { label: "Audit Seals", path: "/audit/seals", icon: "Fingerprint" },
+
+  { heading: "Access" },
+  { label: "Remote Access Sessions", path: "/remote-sessions", icon: "LogIn" },
+  { label: "Access Review", path: "/access-review", icon: "UserCog" },
+
+  { heading: "Visibility" },
+  { label: "Baseline & Drift", path: "/drift", icon: "Rss" },
+  { label: "Topology Map", path: "/topology", icon: "Network" },
+
+  { heading: "Compliance" },
+  { label: "Suppliers", path: "/suppliers", icon: "Factory" },
+  { label: "Reports", path: "/reports", icon: "BarChart3" },
+  { label: "Training", path: "/training", icon: "GraduationCap" },
+
+  { heading: "Admin" },
+  { label: "Integrations", path: "/integrations", icon: "PlugZap" },
+  { label: "Darktrace Connector", path: "/integrations/darktrace", icon: "Radar" },
+  { label: "Users & Roles", path: "/admin/users", icon: "Users" },
+  { label: "Settings", path: "/admin/settings", icon: "Settings" },
+
+  // Optional add-ons (enable now with stubs)
+  { heading: "Add-ons" },
+  { label: "Threat Advisories", path: "/advisories", icon: "Newspaper" },
+  { label: "EOL / Lifecycle", path: "/lifecycle", icon: "TimerReset" },
+  { label: "Safety & SMS", path: "/safety", icon: "LifeBuoy" },
+  { label: "OT Scorecard", path: "/scorecard", icon: "Trophy" },
+  { label: "Data Flow Approvals", path: "/dataflows", icon: "Route" },
+];
+```
+
+> Icons are from `lucide-react`. Keep existing pages working as-is.
+
+---
+
+### 2) Router: add routes + safe stub pages (no 404s)
+
+Create simple stubs so every new item renders immediately.
+
+```tsx
+// src/pages/Stub.tsx
+export default function Stub({ title }: { title: string }) {
+  return <div className="p-6"><h1 className="text-2xl font-semibold">{title}</h1>
+    <p className="text-gray-600 mt-2">Module enabled. UI will be filled as APIs connect.</p></div>;
+}
+```
+
+In your router (e.g., `src/routes.tsx`) add:
+
+```tsx
+import Stub from "@/pages/Stub";
+
+[
+  // …existing routes …
+  { path: "/health", element: <Stub title="Site & Sensor Health" /> },
+  { path: "/backups", element: <Stub title="Jobs & Backups" /> },
+  { path: "/reports/schedules", element: <Stub title="Report Scheduler" /> },
+  { path: "/pms", element: <Stub title="PMS (Maintenance)" /> },
+  { path: "/integrity", element: <Stub title="Config & Firmware Integrity" /> },
+  { path: "/certificates", element: <Stub title="Certificates & Keys" /> },
+  { path: "/audit/seals", element: <Stub title="Audit Seals" /> },
+  { path: "/remote-sessions", element: <Stub title="Remote Access Sessions" /> },
+  { path: "/access-review", element: <Stub title="Access Review" /> },
+  { path: "/drift", element: <Stub title="Baseline & Drift" /> },
+  { path: "/topology", element: <Stub title="Topology Map" /> },
+  { path: "/ndr/darktrace", element: <Stub title="NDR (Darktrace)" /> },
+  { path: "/integrations", element: <Stub title="Integrations" /> },
+  { path: "/integrations/darktrace", element: <Stub title="Darktrace Connector" /> },
+  // Add-ons
+  { path: "/advisories", element: <Stub title="Threat Advisories" /> },
+  { path: "/lifecycle", element: <Stub title="EOL / Lifecycle" /> },
+  { path: "/safety", element: <Stub title="Safety & SMS" /> },
+  { path: "/scorecard", element: <Stub title="OT Scorecard" /> },
+  { path: "/dataflows", element: <Stub title="Data Flow Approvals" /> },
+]
+```
+
+> Keep SPA fallback on the server so deep links load (`*` → `index.html` except `/api`).
+
+---
+
+### 3) RBAC: show/hide items by role
+
+Add `src/lib/rbac.ts`:
+
+```ts
+export type Role = "Viewer"|"Analyst"|"Engineer"|"Admin";
+
+export function canView(path: string, role: Role) {
+  const adminOnly = ["/integrations", "/integrations/darktrace", "/reports/schedules", "/admin/users", "/admin/settings"];
+  const engineerOnly = ["/backups","/integrity","/certificates","/remote-sessions","/patches"];
+  if (role === "Admin") return true;
+  if (role === "Engineer") return !adminOnly.includes(path);
+  if (role === "Analyst") return !adminOnly.includes(path) && !engineerOnly.includes(path);
+  // Viewer
+  const viewerAllowed = ["/","/frameworks","/evidence","/exceptions","/risks","/assets","/vulnerabilities","/segmentation","/events","/incidents","/suppliers","/reports","/training","/scorecard"];
+  return viewerAllowed.includes(path);
+}
+```
+
+Use it in the sidebar renderer to hide disallowed items.
+
+---
+
+### 4) Badges (counters) for quick signal
+
+Add `GET /api/nav/badges` returning:
+
+```json
+[
+  {"path":"/vulnerabilities","count":7},
+  {"path":"/events","count":12},
+  {"path":"/incidents","count":2},
+  {"path":"/backups","status":"ok"},      // ok|warn|fail
+  {"path":"/audit/seals","status":"ok"},
+  {"path":"/certificates","count":3},     // expiring ≤30d
+  {"path":"/pms","count":4},              // overdue
+  {"path":"/ndr/darktrace","count":5}
+]
+```
+
+Render pills beside the nav items.
+
+---
+
+### 5) Darktrace integration (minimal enablement)
+
+* **Ops page:** `/ndr/darktrace` (list breaches; “Promote to Incident”).
+* **Config page:** `/integrations/darktrace` (API URL/tokens, appliance→site map, webhook secret).
+* **Webhook:** `POST /api/integrations/darktrace/webhook` (verify secret; upsert `darktrace_breaches`).
+* **Tables:** `darktrace_breaches`, `integration_darktrace_config`.
+
+(We can keep UI as stubs now; just ensure routes and config form exist.)
+
+---
+
+### 6) Optional add-ons (create tables/endpoints later; routes ready now)
+
+* **Threat Advisories** `/advisories` — import ICS-CERT/vendor bulletins; match to assets.
+* **EOL / Lifecycle** `/lifecycle` — vendor end-of-support tracker for PLC/HMI/OS.
+* **Safety & SMS** `/safety` — map cyber controls to Safety Management System (IMO).
+* **OT Scorecard** `/scorecard` — exec KPI page (controls %, evidence %, SL-T %, backups/drills, PMS on-time, MTTD/MTTR).
+* **Data Flow Approvals** `/dataflows` — approve/track new inter-zone flows.
+
+---
+
+### 7) Acceptance Criteria
+
+* No 404s: every new sidebar item renders a stub page.
+* RBAC hides items the user shouldn’t see (Viewer/Analyst/Engineer/Admin).
+* Badges appear for Vulnerabilities, Events, Incidents, Backups, Audit Seals, Certificates, PMS, Darktrace.
+* Darktrace routes exist (ops + connector), and the webhook endpoint is available.
+* Existing pages (frameworks, evidence, risks, etc.) remain unaffected.
+
+---
+
+Once this is merged, I’ll prioritize filling out **Site & Sensor Health**, **Jobs & Backups**, **PMS**, and **NDR (Darktrace)** first with live data.

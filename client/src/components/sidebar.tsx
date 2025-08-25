@@ -1,139 +1,147 @@
 import { Link, useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
+import { useQuery } from "@tanstack/react-query";
+import { canView } from "@/lib/rbac";
+import { NAV } from "@/config/sidebar";
+import { Badge } from "@/components/ui/badge";
 import {
   Shield,
-  Gauge,
-  Book,
+  User,
+  LayoutDashboard,
+  LibraryBig,
   FileText,
   AlertTriangle,
   ClipboardList,
   Server,
   Bug,
-  Network,
+  GitBranch,
   Bell,
+  Radar,
   Flame,
   Wrench,
-  Handshake,
+  Activity,
+  Database,
+  CalendarClock,
+  ClipboardCheck,
+  FileDiff,
+  KeyRound,
+  Fingerprint,
+  LogIn,
+  UserCog,
+  Rss,
+  Network,
+  Factory,
   BarChart3,
   GraduationCap,
+  PlugZap,
+  Users,
   Settings,
-  User
+  Newspaper,
+  TimerReset,
+  LifeBuoy,
+  Trophy,
+  Route
 } from "lucide-react";
 
-const navigation = [
-  {
-    name: "Overview",
-    href: "/dashboard",
-    icon: Gauge,
-    current: false
-  }
-];
+// Icon mapping for dynamic icon rendering
+const iconMap: Record<string, any> = {
+  LayoutDashboard,
+  LibraryBig,
+  FileText,
+  AlertTriangle,
+  Shield,
+  Server,
+  Bug,
+  GitBranch,
+  Bell,
+  Radar,
+  Flame,
+  Wrench,
+  Activity,
+  Database,
+  CalendarClock,
+  ClipboardCheck,
+  FileDiff,
+  KeyRound,
+  Fingerprint,
+  LogIn,
+  UserCog,
+  Rss,
+  Network,
+  Factory,
+  BarChart3,
+  GraduationCap,
+  PlugZap,
+  Users,
+  Settings,
+  Newspaper,
+  TimerReset,
+  LifeBuoy,
+  Trophy,
+  Route
+};
 
-const sections = [
-  {
-    name: "Governance",
-    items: [
-      {
-        name: "Frameworks & Controls",
-        href: "/frameworks",
-        icon: Book,
-        current: false
-      },
-      {
-        name: "Evidence Vault",
-        href: "/evidence",
-        icon: FileText,
-        current: false
-      },
-      {
-        name: "Exceptions",
-        href: "/exceptions",
-        icon: AlertTriangle,
-        current: false
-      }
-    ]
-  },
-  {
-    name: "Risk & Assets",
-    items: [
-      {
-        name: "Risk Register",
-        href: "/risks",
-        icon: ClipboardList,
-        current: false
-      },
-      {
-        name: "Asset Inventory",
-        href: "/assets",
-        icon: Server,
-        current: false
-      },
-      {
-        name: "Vulnerabilities",
-        href: "/vulnerabilities",
-        icon: Bug,
-        current: false
-      },
-      {
-        name: "Network Segmentation",
-        href: "/network",
-        icon: Network,
-        current: false
-      }
-    ]
-  },
-  {
-    name: "Detection & Response",
-    items: [
-      {
-        name: "Events & Policies",
-        href: "/events",
-        icon: Bell,
-        current: false
-      },
-      {
-        name: "Incidents",
-        href: "/incidents",
-        icon: Flame,
-        current: false
-      },
-      {
-        name: "Patch Campaigns",
-        href: "/patches",
-        icon: Wrench,
-        current: false
-      }
-    ]
-  },
-  {
-    name: "Compliance",
-    items: [
-      {
-        name: "Suppliers",
-        href: "/suppliers",
-        icon: Handshake,
-        current: false
-      },
-      {
-        name: "Reports",
-        href: "/reports",
-        icon: BarChart3,
-        current: false
-      },
-      {
-        name: "Training",
-        href: "/training",
-        icon: GraduationCap,
-        current: false
-      }
-    ]
-  }
-];
+interface NavBadge {
+  path: string;
+  count?: number;
+  status?: 'ok' | 'warn' | 'fail';
+}
 
 export default function Sidebar() {
   const [location] = useLocation();
   const { user, logout } = useAuth();
+
+  // Fetch navigation badges
+  const { data: badges = [] } = useQuery<NavBadge[]>({
+    queryKey: ['/api/nav/badges'],
+    refetchInterval: 30000, // Refresh every 30 seconds
+  });
+
+  const getBadge = (path: string) => {
+    return badges.find(b => b.path === path);
+  };
+
+  const renderBadge = (badge: NavBadge | undefined) => {
+    if (!badge) return null;
+
+    if (badge.count !== undefined && badge.count > 0) {
+      return (
+        <Badge variant="secondary" className="ml-auto text-xs">
+          {badge.count}
+        </Badge>
+      );
+    }
+
+    if (badge.status) {
+      const statusColors = {
+        ok: "bg-green-500",
+        warn: "bg-yellow-500", 
+        fail: "bg-red-500"
+      };
+      return (
+        <div className={cn("w-2 h-2 rounded-full ml-auto", statusColors[badge.status])} />
+      );
+    }
+
+    return null;
+  };
+
+  // Group navigation items by sections
+  const groupedNav = NAV.reduce((acc, item) => {
+    if ('heading' in item) {
+      acc.push({ heading: item.heading || '', items: [] });
+    } else if (acc.length > 0) {
+      acc[acc.length - 1].items.push(item);
+    } else {
+      // Items before any heading go to a default section
+      if (!acc.some(section => section.heading === '')) {
+        acc.unshift({ heading: '', items: [] });
+      }
+      acc[0].items.push(item);
+    }
+    return acc;
+  }, [] as Array<{ heading: string; items: Array<{ label: string; path: string; icon: string }> }>);
 
   return (
     <nav className="bg-slate-900 text-white w-64 min-h-screen flex flex-col" data-testid="sidebar-navigation">
@@ -151,57 +159,41 @@ export default function Sidebar() {
       </div>
 
       {/* Navigation */}
-      <div className="flex-1 py-6">
+      <div className="flex-1 py-6 overflow-y-auto">
         <div className="px-4 space-y-1">
-          {/* Main navigation items */}
-          {navigation.map((item) => {
-            const Icon = item.icon;
-            const isActive = location === item.href;
-            return (
-              <Link
-                key={item.name}
-                href={item.href}
-                className={cn(
-                  "group flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-colors",
-                  isActive
-                    ? "bg-slate-800 text-white"
-                    : "text-gray-300 hover:bg-slate-800 hover:text-white"
-                )}
-                data-testid={`nav-${item.name.toLowerCase().replace(/\s+/g, '-')}`}
-              >
-                <Icon className="w-5 h-5 mr-3" />
-                {item.name}
-              </Link>
-            );
-          })}
-
-          {/* Sectioned navigation */}
-          {sections.map((section) => (
-            <div key={section.name} className="pt-4">
-              <h3 className="px-3 text-xs font-semibold text-gray-400 uppercase tracking-wider">
-                {section.name}
-              </h3>
-              <div className="mt-2 space-y-1">
-                {section.items.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = location === item.href;
-                  return (
-                    <Link
-                      key={item.name}
-                      href={item.href}
-                      className={cn(
-                        "group flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-colors",
-                        isActive
-                          ? "bg-slate-800 text-white"
-                          : "text-gray-300 hover:bg-slate-800 hover:text-white"
-                      )}
-                      data-testid={`nav-${item.name.toLowerCase().replace(/\s+/g, '-')}`}
-                    >
-                      <Icon className="w-5 h-5 mr-3" />
-                      {item.name}
-                    </Link>
-                  );
-                })}
+          {groupedNav.map((section, sectionIdx) => (
+            <div key={section.heading || 'main'}>
+              {section.heading && (
+                <h3 className="px-3 text-xs font-semibold text-gray-400 uppercase tracking-wider mt-4 first:mt-0">
+                  {section.heading}
+                </h3>
+              )}
+              <div className={cn("space-y-1", section.heading && "mt-2")}>
+                {section.items
+                  .filter(item => !user?.role || canView(item.path, user.role as any))
+                  .map((item) => {
+                    const Icon = iconMap[item.icon] || Shield;
+                    const isActive = location === item.path;
+                    const badge = getBadge(item.path);
+                    
+                    return (
+                      <Link
+                        key={item.path}
+                        href={item.path}
+                        className={cn(
+                          "group flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-colors",
+                          isActive
+                            ? "bg-slate-800 text-white"
+                            : "text-gray-300 hover:bg-slate-800 hover:text-white"
+                        )}
+                        data-testid={`nav-${item.label.toLowerCase().replace(/\s+/g, '-').replace(/[()]/g, '')}`}
+                      >
+                        <Icon className="w-5 h-5 mr-3 flex-shrink-0" />
+                        <span className="flex-1">{item.label}</span>
+                        {renderBadge(badge)}
+                      </Link>
+                    );
+                  })}
               </div>
             </div>
           ))}

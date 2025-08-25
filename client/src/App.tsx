@@ -19,6 +19,7 @@ import Evidence from "@/pages/evidence";
 import Exceptions from "@/pages/exceptions";
 import Vulnerabilities from "@/pages/vulnerabilities";
 import PatchCampaigns from "@/pages/patch-campaigns";
+import Stub from "@/pages/Stub";
 import Sidebar from "@/components/sidebar";
 import Header from "@/components/header";
 
@@ -124,6 +125,124 @@ function Router() {
       <Route path="/patch-campaigns">
         <ProtectedRoute>
           <PatchCampaigns />
+        </ProtectedRoute>
+      </Route>
+      {/* Operations */}
+      <Route path="/health">
+        <ProtectedRoute>
+          <Stub title="Site & Sensor Health" />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/backups">
+        <ProtectedRoute>
+          <Stub title="Jobs & Backups" />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/reports/schedules">
+        <ProtectedRoute>
+          <Stub title="Report Scheduler" />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/pms">
+        <ProtectedRoute>
+          <Stub title="PMS (Maintenance)" />
+        </ProtectedRoute>
+      </Route>
+      {/* Assurance */}
+      <Route path="/integrity">
+        <ProtectedRoute>
+          <Stub title="Config & Firmware Integrity" />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/certificates">
+        <ProtectedRoute>
+          <Stub title="Certificates & Keys" />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/audit/seals">
+        <ProtectedRoute>
+          <Stub title="Audit Seals" />
+        </ProtectedRoute>
+      </Route>
+      {/* Access */}
+      <Route path="/remote-sessions">
+        <ProtectedRoute>
+          <Stub title="Remote Access Sessions" />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/access-review">
+        <ProtectedRoute>
+          <Stub title="Access Review" />
+        </ProtectedRoute>
+      </Route>
+      {/* Visibility */}
+      <Route path="/drift">
+        <ProtectedRoute>
+          <Stub title="Baseline & Drift" />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/topology">
+        <ProtectedRoute>
+          <Stub title="Topology Map" />
+        </ProtectedRoute>
+      </Route>
+      {/* Detection & Response */}
+      <Route path="/ndr/darktrace">
+        <ProtectedRoute>
+          <Stub title="NDR (Darktrace)" />
+        </ProtectedRoute>
+      </Route>
+      {/* Compliance */}
+      <Route path="/training">
+        <ProtectedRoute>
+          <Stub title="Training" />
+        </ProtectedRoute>
+      </Route>
+      {/* Admin */}
+      <Route path="/integrations">
+        <ProtectedRoute>
+          <Stub title="Integrations" />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/integrations/darktrace">
+        <ProtectedRoute>
+          <Stub title="Darktrace Connector" />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/admin/users">
+        <ProtectedRoute>
+          <Stub title="Users & Roles" />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/admin/settings">
+        <ProtectedRoute>
+          <Stub title="Settings" />
+        </ProtectedRoute>
+      </Route>
+      {/* Add-ons */}
+      <Route path="/advisories">
+        <ProtectedRoute>
+          <Stub title="Threat Advisories" />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/lifecycle">
+        <ProtectedRoute>
+          <Stub title="EOL / Lifecycle" />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/safety">
+        <ProtectedRoute>
+          <Stub title="Safety & SMS" />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/scorecard">
+        <ProtectedRoute>
+          <Stub title="OT Scorecard" />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/dataflows">
+        <ProtectedRoute>
+          <Stub title="Data Flow Approvals" />
         </ProtectedRoute>
       </Route>
       <Route component={NotFound} />
