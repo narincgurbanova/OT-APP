@@ -76,11 +76,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/auth/me", authenticateToken, (req: AuthenticatedRequest, res) => {
     res.json({
-      id: req.user!.id,
-      username: req.user!.username,
-      name: req.user!.name,
-      email: req.user!.email,
-      role: req.user!.role
+      user: {
+        id: req.user!.id,
+        username: req.user!.username,
+        name: req.user!.name,
+        email: req.user!.email,
+        role: req.user!.role
+      }
     });
   });
 

@@ -127,7 +127,7 @@ export default function Sidebar() {
     return null;
   };
 
-  // Group navigation items by sections
+  // Group navigation items by sections and filter by permissions
   const groupedNav = NAV.reduce((acc, item) => {
     if ('heading' in item) {
       acc.push({ heading: item.heading || '', items: [] });
@@ -141,7 +141,12 @@ export default function Sidebar() {
       acc[0].items.push(item);
     }
     return acc;
-  }, [] as Array<{ heading: string; items: Array<{ label: string; path: string; icon: string }> }>);
+  }, [] as Array<{ heading: string; items: Array<{ label: string; path: string; icon: string }> }>)
+  .map(section => ({
+    ...section,
+    items: section.items.filter(item => !user?.role || canView(item.path, user.role))
+  }))
+  .filter(section => section.items.length > 0); // Only show sections with visible items
 
   return (
     <nav className="bg-slate-900 text-white w-64 min-h-screen flex flex-col" data-testid="sidebar-navigation">
@@ -169,31 +174,29 @@ export default function Sidebar() {
                 </h3>
               )}
               <div className={cn("space-y-1", section.heading && "mt-2")}>
-                {section.items
-                  .filter(item => !user?.role || canView(item.path, user.role as any))
-                  .map((item) => {
-                    const Icon = iconMap[item.icon] || Shield;
-                    const isActive = location === item.path;
-                    const badge = getBadge(item.path);
-                    
-                    return (
-                      <Link
-                        key={item.path}
-                        href={item.path}
-                        className={cn(
-                          "group flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-colors",
-                          isActive
-                            ? "bg-slate-800 text-white"
-                            : "text-gray-300 hover:bg-slate-800 hover:text-white"
-                        )}
-                        data-testid={`nav-${item.label.toLowerCase().replace(/\s+/g, '-').replace(/[()]/g, '')}`}
-                      >
-                        <Icon className="w-5 h-5 mr-3 flex-shrink-0" />
-                        <span className="flex-1">{item.label}</span>
-                        {renderBadge(badge)}
-                      </Link>
-                    );
-                  })}
+                {section.items.map((item) => {
+                  const Icon = iconMap[item.icon] || Shield;
+                  const isActive = location === item.path;
+                  const badge = getBadge(item.path);
+                  
+                  return (
+                    <Link
+                      key={item.path}
+                      href={item.path}
+                      className={cn(
+                        "group flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-colors",
+                        isActive
+                          ? "bg-slate-800 text-white"
+                          : "text-gray-300 hover:bg-slate-800 hover:text-white"
+                      )}
+                      data-testid={`nav-${item.label.toLowerCase().replace(/\s+/g, '-').replace(/[()]/g, '')}`}
+                    >
+                      <Icon className="w-5 h-5 mr-3 flex-shrink-0" />
+                      <span className="flex-1">{item.label}</span>
+                      {renderBadge(badge)}
+                    </Link>
+                  );
+                })}
               </div>
             </div>
           ))}
@@ -221,6 +224,11 @@ export default function Sidebar() {
           >
             <Settings className="h-4 w-4" />
           </button>
+        </div>
+        
+        {/* Role probe for debugging */}
+        <div className="px-3 py-2 text-xs text-gray-500 mt-2 bg-slate-800 rounded">
+          Signed in as: {user?.email} • Role: {user?.role}
         </div>
       </div>
     </nav>
