@@ -70,7 +70,7 @@ interface OverviewData {
 }
 
 export default function Dashboard() {
-  const [selectedSite, setSelectedSite] = useState<string>("all");
+  const [selectedSite, setSelectedSite] = useState<string>("d8e3300e-86b8-4d9a-955f-24ad4eb6304e"); // Jade Offshore Facility
 
   // Fetch sites for dropdown
   const { data: sites } = useQuery({
