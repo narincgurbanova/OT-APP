@@ -1,7 +1,9 @@
 import { useState, useEffect } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
-import { Plus, Download, Upload, Search, Filter, User, Users, Phone, Mail, X } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { authService } from "@/lib/auth";
+import { Plus, Download, Upload, Search, Filter, User, Users, Phone, Mail, X, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -61,6 +63,33 @@ export default function Contacts() {
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
 
   const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  // Seed vendor contacts mutation
+  const seedVendorsMutation = useMutation({
+    mutationFn: async () => {
+      const response = await authService.fetchWithAuth("/api/contacts/seed-vendors", {
+        method: "POST",
+      });
+      if (!response.ok) throw new Error("Failed to seed vendor contacts");
+      return response.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/contacts/summary"] });
+      toast({
+        title: "Vendor contacts loaded",
+        description: `${data.inserted} inserted, ${data.updated} updated from your vendor contact list`,
+      });
+    },
+    onError: (error) => {
+      toast({
+        title: "Load failed",
+        description: error instanceof Error ? error.message : "Failed to load vendor contacts",
+        variant: "destructive",
+      });
+    },
+  });
 
   // Persist filter changes to localStorage
   useEffect(() => {
@@ -175,6 +204,15 @@ export default function Contacts() {
           </p>
         </div>
         <div className="flex gap-2">
+          <Button
+            onClick={() => seedVendorsMutation.mutate()}
+            disabled={seedVendorsMutation.isPending}
+            variant="outline"
+            data-testid="button-seed-vendors"
+          >
+            <Database className="w-4 h-4 mr-2" />
+            {seedVendorsMutation.isPending ? "Loading..." : "Load Vendor Contacts"}
+          </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" data-testid="button-import-csv">

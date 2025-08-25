@@ -3004,6 +3004,203 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Vendor contacts seed endpoint
+  app.post("/api/contacts/seed-vendors", authenticateToken, requireRole(['admin']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const vendorContacts = [
+        // HFG/Wonderware West
+        {
+          first_name: "Heidi",
+          last_name: "Woods", 
+          email: "heidi.woods@wonderwarewest.com",
+          phone: "+1-949-334-3522",
+          title: "Account Manager",
+          role_tag: "vendor",
+          org_name: "Wonderware West",
+          org_type: "vendor",
+          systems: ["Wonderware"]
+        },
+        {
+          first_name: "Pat",
+          last_name: "Jambor",
+          email: "pat.jambor@aveva.com", 
+          phone: "+1-609-267-0311",
+          title: "Global Account Director",
+          role_tag: "vendor",
+          org_name: "AVEVA",
+          org_type: "vendor", 
+          systems: ["Wonderware"]
+        },
+        
+        // Equipment and Controls (Africa)
+        {
+          first_name: "William",
+          last_name: "Fernandes",
+          email: "William.Fernandes@Emerson.com",
+          phone: "+971-555-548-772",
+          title: "Country Manager",
+          role_tag: "vendor",
+          org_name: "Equipment and Controls (Africa)",
+          org_type: "vendor",
+          systems: ["Emerson DeltaV"]
+        },
+        
+        // W-Industries
+        {
+          first_name: "Caleb", 
+          last_name: "Wiza",
+          email: "caleb_wiza@w-industries.com",
+          phone: "+1-713-359-7718",
+          title: "Technical Support Engineer",
+          role_tag: "vendor", 
+          org_name: "W-Industries",
+          org_type: "vendor",
+          systems: ["Subsea Controls Equipment"]
+        },
+        
+        // SOLAR Turbines
+        {
+          first_name: "Basilio",
+          last_name: "Luvuno",
+          email: "Luvuno_Basilio_N@solarturbines.com", 
+          phone: "+244-923-471-711",
+          title: "Field Service Supervisor",
+          role_tag: "vendor",
+          org_name: "SOLAR Turbines", 
+          org_type: "vendor",
+          systems: ["Turbine Machinery Control", "Safety Systems"]
+        },
+        
+        // Moore Process Controls
+        {
+          first_name: "Jan",
+          last_name: "Myburgh", 
+          email: "Jan@moore.co.za",
+          phone: "+27-11-466-1673",
+          title: "Principal System Application Engineer", 
+          role_tag: "vendor",
+          org_name: "Moore Process Controls",
+          org_type: "vendor",
+          systems: ["SCADA PCS"]
+        },
+        
+        // Siemens Energy
+        {
+          first_name: "Annabel",
+          last_name: "Fox",
+          email: "annabel.fox@siemens-energy.com",
+          phone: "+44-7808-823-399", 
+          title: "Account Manager",
+          role_tag: "vendor",
+          org_name: "Siemens Energy",
+          org_type: "vendor",
+          systems: ["Turbine Machinery Control", "Safety Systems"]
+        },
+        {
+          first_name: "Simon", 
+          last_name: "Clifford",
+          email: "Simon.clifford@siemens-energy.com",
+          phone: null,
+          title: "Technical Engineer",
+          role_tag: "vendor",
+          org_name: "Siemens Energy",
+          org_type: "vendor", 
+          systems: ["Turbine Machinery Control", "Safety Systems"]
+        },
+        {
+          first_name: "Julian",
+          last_name: "White",
+          email: "julian.white@siemens-energy.com", 
+          phone: "+44-7921-242-553",
+          title: "Technical Support Engineer",
+          role_tag: "vendor",
+          org_name: "Siemens Energy",
+          org_type: "vendor",
+          systems: ["Turbine Machinery Control", "Safety Systems"] 
+        },
+        
+        // SBM Offshore 
+        {
+          first_name: "J.F.",
+          last_name: "van der Merwe",
+          email: "Japie.VanDerMerwe@sbmoffshore.com",
+          phone: null,
+          title: "Technical Support Engineer (ICSS)",
+          role_tag: "vendor",
+          org_name: "SBM Offshore",
+          org_type: "vendor",
+          systems: ["Technical Support Engineer (ICSS)"]
+        }
+      ];
+      
+      let inserted = 0, updated = 0, errors: string[] = [];
+      
+      for (const contactData of vendorContacts) {
+        try {
+          // Create organization if it doesn't exist
+          const orgName = contactData.org_name;
+          const existingOrg = await db
+            .select()
+            .from(schema.organizations)
+            .where(sql`lower(${schema.organizations.org_name}) = lower(${orgName})`)
+            .limit(1);
+            
+          let resolvedOrgId;
+          if (existingOrg.length > 0) {
+            resolvedOrgId = existingOrg[0].id;
+          } else {
+            const newOrg = await db.insert(schema.organizations).values({
+              org_name: orgName,
+              org_type: contactData.org_type,
+              notes: `Systems: ${contactData.systems.join(", ")}`
+            }).returning();
+            resolvedOrgId = newOrg[0].id;
+          }
+          
+          // UPSERT contact
+          const email = contactData.email.toLowerCase();
+          const existingContact = await db
+            .select()
+            .from(schema.contacts)
+            .where(sql`lower(${schema.contacts.email}) = lower(${email})`)
+            .limit(1);
+            
+          const contact = {
+            first_name: contactData.first_name,
+            last_name: contactData.last_name,
+            email: email,
+            phone: contactData.phone,
+            title: contactData.title,
+            role_tag: contactData.role_tag,
+            org_id: resolvedOrgId
+          };
+          
+          if (existingContact.length > 0) {
+            await db.update(schema.contacts)
+              .set(contact)
+              .where(eq(schema.contacts.id, existingContact[0].id));
+            updated++;
+          } else {
+            await db.insert(schema.contacts).values(contact);
+            inserted++;
+          }
+        } catch (e) {
+          errors.push(`${contactData.first_name} ${contactData.last_name}: ${e instanceof Error ? e.message : 'Unknown error'}`);
+        }
+      }
+      
+      res.json({
+        message: `Vendor contacts seeded: ${inserted} inserted, ${updated} updated`,
+        inserted,
+        updated,
+        errors
+      });
+    } catch (error) {
+      console.error('Vendor seed error:', error);
+      res.status(500).json({ error: "Failed to seed vendor contacts" });
+    }
+  });
+
   // Enhanced Suppliers endpoints with contacts
   app.get("/api/suppliers/:id/contacts", authenticateToken, requireRole(['viewer', 'analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
     try {
