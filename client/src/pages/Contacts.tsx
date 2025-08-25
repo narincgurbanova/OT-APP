@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import CSVImportDialog from "@/components/CSVImportDialog";
 import AddContactModal from "@/components/AddContactModal";
 
@@ -56,6 +57,8 @@ export default function Contacts() {
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [importType, setImportType] = useState<'organizations' | 'contacts' | 'contact-assignments'>('contacts');
   const [addContactModalOpen, setAddContactModalOpen] = useState(false);
+  const [viewContactModalOpen, setViewContactModalOpen] = useState(false);
+  const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
 
   const queryClient = useQueryClient();
 
@@ -435,7 +438,17 @@ export default function Contacts() {
                     </TableCell>
                     <TableCell>
                       <div className="flex gap-2">
-                        <Button variant="outline" size="sm">View</Button>
+                        <Button 
+                          variant="outline" 
+                          size="sm"
+                          onClick={() => {
+                            setSelectedContact(contact);
+                            setViewContactModalOpen(true);
+                          }}
+                          data-testid={`button-view-contact-${contact.id}`}
+                        >
+                          View
+                        </Button>
                         <Button variant="outline" size="sm">Assign</Button>
                       </div>
                     </TableCell>
@@ -459,6 +472,96 @@ export default function Contacts() {
         isOpen={addContactModalOpen}
         onClose={() => setAddContactModalOpen(false)}
       />
+
+      {/* Contact Details Modal */}
+      <Dialog open={viewContactModalOpen} onOpenChange={setViewContactModalOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Contact Details</DialogTitle>
+            <DialogDescription>
+              View detailed information for {selectedContact?.first_name} {selectedContact?.last_name}
+            </DialogDescription>
+          </DialogHeader>
+          
+          {selectedContact && (
+            <div className="space-y-6">
+              {/* Basic Information */}
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="text-sm font-medium text-muted-foreground">Name</label>
+                  <p className="text-lg font-semibold">
+                    {selectedContact.first_name} {selectedContact.last_name}
+                  </p>
+                </div>
+                <div>
+                  <label className="text-sm font-medium text-muted-foreground">Title</label>
+                  <p>{selectedContact.title || 'N/A'}</p>
+                </div>
+                <div>
+                  <label className="text-sm font-medium text-muted-foreground">Email</label>
+                  <p>
+                    <a href={`mailto:${selectedContact.email}`} className="text-blue-600 hover:underline">
+                      {selectedContact.email}
+                    </a>
+                  </p>
+                </div>
+                <div>
+                  <label className="text-sm font-medium text-muted-foreground">Phone</label>
+                  <p>{selectedContact.phone || 'N/A'}</p>
+                </div>
+              </div>
+
+              {/* Organization */}
+              {selectedContact.organization && (
+                <div>
+                  <label className="text-sm font-medium text-muted-foreground">Organization</label>
+                  <div className="flex items-center gap-2 mt-1">
+                    <span className="font-medium">{selectedContact.organization.org_name}</span>
+                    <Badge variant="outline">{selectedContact.organization.org_type}</Badge>
+                  </div>
+                </div>
+              )}
+
+              {/* Role */}
+              {selectedContact.role_tag && (
+                <div>
+                  <label className="text-sm font-medium text-muted-foreground">Role</label>
+                  <div className="mt-1">
+                    {getRoleTagBadge(selectedContact.role_tag)}
+                  </div>
+                </div>
+              )}
+
+              {/* Site Assignments */}
+              <div>
+                <label className="text-sm font-medium text-muted-foreground">Site Assignments</label>
+                {selectedContact.assignments && selectedContact.assignments.length > 0 ? (
+                  <div className="space-y-3 mt-2">
+                    {selectedContact.assignments.map((assignment, idx) => (
+                      <div key={idx} className="border rounded-lg p-3 bg-muted/50">
+                        <div className="flex justify-between items-start">
+                          <div>
+                            <p className="font-medium">{assignment.position}</p>
+                            <p className="text-sm text-muted-foreground">{assignment.site_name}</p>
+                          </div>
+                          <div className="flex gap-2">
+                            {assignment.is_primary && (
+                              <Badge variant="default">Primary</Badge>
+                            )}
+                            {assignment.on_call && getOnCallBadge(assignment.on_call)}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground mt-1">No site assignments</p>
+                )}
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
