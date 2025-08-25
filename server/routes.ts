@@ -614,10 +614,57 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/vulnerabilities", authenticateToken, async (req: AuthenticatedRequest, res) => {
     try {
       const assetId = req.query.asset_id as string;
-      const vulnerabilities = await storage.listVulnerabilities(assetId);
+      const siteId = req.query.site_id as string;
+      const vulnerabilities = await storage.listVulnerabilities(assetId, siteId);
       res.json(vulnerabilities);
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch vulnerabilities" });
+    }
+  });
+
+  app.put("/api/vulnerabilities/:id", authenticateToken, requireRole(['admin', 'engineer']), auditLog('update'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const vulnerability = await storage.updateVulnerability(req.params.id, req.body);
+      res.json(vulnerability);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to update vulnerability" });
+    }
+  });
+
+  app.post("/api/vulnerabilities/import", authenticateToken, requireRole(['admin', 'engineer']), upload.single('file'), async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No file uploaded" });
+      }
+
+      const csvContent = await fs.readFile(req.file.path, 'utf-8');
+      const lines = csvContent.trim().split('\n');
+      const headers = lines[0].split(',');
+      
+      let created = 0;
+      for (let i = 1; i < lines.length; i++) {
+        const values = lines[i].split(',');
+        const vulnerability = {
+          asset_id: values[0],
+          cve: values[1] || null,
+          severity: values[2] || 'medium',
+          description: values[3] || '',
+          status: values[4] || 'open',
+          source: values[5] || 'import'
+        };
+
+        try {
+          await storage.createVulnerability(vulnerability);
+          created++;
+        } catch (e) {
+          console.warn(`Vulnerability may already exist for asset ${vulnerability.asset_id}`);
+        }
+      }
+
+      res.json({ message: `Imported ${created} vulnerabilities`, created });
+    } catch (error) {
+      console.error('Import error:', error);
+      res.status(500).json({ error: "Failed to import vulnerabilities" });
     }
   });
 

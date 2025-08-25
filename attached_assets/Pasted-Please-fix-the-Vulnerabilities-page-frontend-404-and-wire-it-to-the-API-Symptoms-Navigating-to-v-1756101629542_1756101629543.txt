@@ -1,0 +1,162 @@
+Please fix the Vulnerabilities page (frontend 404) and wire it to the API
+
+Symptoms
+Navigating to /vulnerabilities shows: “404 Page Not Found — Did you forget to add the page to the router?”
+
+Action 1 — Add route(s) in React Router
+
+// src/routes.tsx (or wherever routes are defined)
+import VulnerabilitiesPage from "@/pages/VulnerabilitiesPage";
+
+children: [
+  // ...
+  { path: "/vulnerabilities", element: <VulnerabilitiesPage /> },
+  // optional aliases if sidebar uses different slug
+  { path: "/vulns", element: <VulnerabilitiesPage /> },
+  { path: "/vulnerability", element: <VulnerabilitiesPage /> },
+  { path: "*", element: <div className="p-8">404 Page Not Found</div> }
+];
+
+
+Action 2 — Ensure sidebar link matches
+
+// src/components/nav/Sidebar.tsx
+<NavLink to="/vulnerabilities" className="sidebar-item">
+  Vulnerabilities
+</NavLink>
+
+
+Action 3 — Create a minimal working page (list + filters + status update)
+
+// src/pages/VulnerabilitiesPage.tsx
+import { useEffect, useState } from "react";
+
+type Vuln = {
+  id: string;
+  site: string;
+  asset_name: string;
+  asset_id: string;
+  cve?: string;
+  title: string;
+  severity: "Critical"|"High"|"Medium"|"Low"|"Info";
+  detected_at: string;
+  status: "Open"|"In Progress"|"Deferred"|"Resolved";
+  source?: string;
+};
+
+export default function VulnerabilitiesPage() {
+  const [site, setSite] = useState("Serpentina");
+  const [status, setStatus] = useState<string>("Open");
+  const [vulns, setVulns] = useState<Vuln[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    const qs = new URLSearchParams({ site, status }).toString();
+    const res = await fetch(`/api/vulns?${qs}`, { credentials: "include" });
+    setVulns(await res.json());
+  }
+  useEffect(() => { load(); }, [site, status]);
+
+  async function setVulnStatus(id: string, next: Vuln["status"]) {
+    setBusy(true);
+    const r = await fetch(`/api/vulns/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ status: next })
+    });
+    setBusy(false);
+    if (r.ok) load();
+  }
+
+  return (
+    <div className="p-6 space-y-4">
+      <h1 className="text-2xl font-semibold">Vulnerabilities</h1>
+      <div className="flex gap-3 items-center">
+        <select value={site} onChange={e=>setSite(e.target.value)} className="border rounded px-2 py-1">
+          <option>Serpentina</option>
+          <option>Jade Offshore Facility</option>
+        </select>
+        <select value={status} onChange={e=>setStatus(e.target.value)} className="border rounded px-2 py-1">
+          <option>Open</option><option>In Progress</option><option>Deferred</option><option>Resolved</option>
+        </select>
+        <button onClick={load} className="px-3 py-1 rounded border">Refresh</button>
+      </div>
+
+      <div className="rounded border overflow-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-gray-50">
+            <tr>
+              <th className="p-2 text-left">Asset</th>
+              <th className="p-2 text-left">CVE/Title</th>
+              <th className="p-2">Severity</th>
+              <th className="p-2">Detected</th>
+              <th className="p-2">Status</th>
+              <th className="p-2">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {vulns.map(v => (
+              <tr key={v.id} className="border-t">
+                <td className="p-2">{v.asset_name} <span className="text-gray-500">({v.site})</span></td>
+                <td className="p-2">{v.cve ? v.cve + " — " : ""}{v.title}</td>
+                <td className="p-2">{v.severity}</td>
+                <td className="p-2">{new Date(v.detected_at).toLocaleString()}</td>
+                <td className="p-2">{v.status}</td>
+                <td className="p-2 space-x-2">
+                  <button disabled={busy} onClick={()=>setVulnStatus(v.id,"In Progress")} className="px-2 py-1 border rounded">Start</button>
+                  <button disabled={busy} onClick={()=>setVulnStatus(v.id,"Resolved")} className="px-2 py-1 border rounded">Resolve</button>
+                  <button disabled={busy} onClick={()=>setVulnStatus(v.id,"Deferred")} className="px-2 py-1 border rounded">Defer</button>
+                </td>
+              </tr>
+            ))}
+            {vulns.length === 0 && <tr><td className="p-3 text-gray-500" colSpan={6}>No vulnerabilities.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+
+Action 4 — Backend endpoints (ensure they exist and match the page)
+
+// Express routes (examples)
+GET /api/vulns?site=<name>&status=<Open|In%20Progress|Deferred|Resolved>&severity=<...>&asset_id=<uuid>
+POST /api/vulns/import   // CSV from scanner(s)
+PUT  /api/vulns/:id      // { status, note?, owner_user_id? }
+
+
+Return JSON array like the Vuln type above; include asset_name and site for quick rendering.
+
+All writes must hit the AuditLog (before/after JSON diffs).
+
+Action 5 — (If the API also serves the UI) SPA fallback for deep links
+
+// server.ts
+app.use("/api", apiRouter);
+app.use(express.static(path.join(__dirname, "../ui/dist")));
+app.get("*", (req, res) => {
+  if (req.path.startsWith("/api")) return res.status(404).end();
+  res.sendFile(path.join(__dirname, "../ui/dist/index.html"));
+});
+
+
+Action 6 — CSV import (optional but useful)
+
+Support common columns:
+site,asset_id,asset_name,cve,title,severity,detected_at,status,source
+
+Allow uploads from Nessus/Qualys exports (map their headers).
+
+Acceptance criteria
+
+Navigating to /vulnerabilities renders the page (no 404).
+
+GET /api/vulns?... returns data and populates the table.
+
+Status buttons call PUT /api/vulns/:id and the UI updates.
+
+Deep-link refresh on /vulnerabilities works.
+
+Importing a CSV adds rows that appear immediately.

@@ -56,8 +56,9 @@ export interface IStorage {
   updateRisk(id: string, updates: Partial<schema.InsertRisk>): Promise<schema.Risk>;
 
   // Vulnerability management
-  listVulnerabilities(assetId?: string): Promise<schema.Vulnerability[]>;
+  listVulnerabilities(assetId?: string, siteId?: string): Promise<schema.Vulnerability[]>;
   createVulnerability(vuln: schema.InsertVulnerability): Promise<schema.Vulnerability>;
+  updateVulnerability(id: string, updates: Partial<schema.InsertVulnerability>): Promise<schema.Vulnerability>;
 
   // Policy management  
   listPolicies(): Promise<schema.Policy[]>;
@@ -304,17 +305,40 @@ export class PostgreSQLStorage implements IStorage {
   }
 
   // Vulnerability management
-  async listVulnerabilities(assetId?: string): Promise<schema.Vulnerability[]> {
+  async listVulnerabilities(assetId?: string, siteId?: string): Promise<any[]> {
     if (assetId) {
       return db.select().from(schema.vulnerabilities)
         .where(eq(schema.vulnerabilities.asset_id, assetId))
         .orderBy(desc(schema.vulnerabilities.detected_at));
     }
-    return db.select().from(schema.vulnerabilities).orderBy(desc(schema.vulnerabilities.detected_at));
+    
+    if (siteId) {
+      // First get assets for the site, then get vulnerabilities
+      const assets = await db.select().from(schema.assets)
+        .where(eq(schema.assets.site_id, siteId));
+      
+      if (assets.length === 0) return [];
+      
+      const assetIds = assets.map(a => a.id);
+      return db.select().from(schema.vulnerabilities)
+        .where(sql`${schema.vulnerabilities.asset_id} = ANY(${assetIds})`)
+        .orderBy(desc(schema.vulnerabilities.detected_at));
+    }
+    
+    return db.select().from(schema.vulnerabilities)
+      .orderBy(desc(schema.vulnerabilities.detected_at));
   }
 
   async createVulnerability(vuln: schema.InsertVulnerability): Promise<schema.Vulnerability> {
     const result = await db.insert(schema.vulnerabilities).values(vuln).returning();
+    return result[0];
+  }
+
+  async updateVulnerability(id: string, updates: Partial<schema.InsertVulnerability>): Promise<schema.Vulnerability> {
+    const result = await db.update(schema.vulnerabilities)
+      .set(updates)
+      .where(eq(schema.vulnerabilities.id, id))
+      .returning();
     return result[0];
   }
 

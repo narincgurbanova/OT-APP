@@ -17,6 +17,7 @@ import Suppliers from "@/pages/suppliers";
 import Reports from "@/pages/reports";
 import Evidence from "@/pages/evidence";
 import Exceptions from "@/pages/exceptions";
+import Vulnerabilities from "@/pages/vulnerabilities";
 import Sidebar from "@/components/sidebar";
 import Header from "@/components/header";
 
@@ -107,6 +108,11 @@ function Router() {
       <Route path="/exceptions">
         <ProtectedRoute>
           <Exceptions />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/vulnerabilities">
+        <ProtectedRoute>
+          <Vulnerabilities />
         </ProtectedRoute>
       </Route>
       <Route component={NotFound} />
