@@ -193,7 +193,7 @@ export default function NDRDarktracePage() {
                           {link.site_name ? (
                             <Badge variant="outline">{link.site_name}</Badge>
                           ) : (
-                            <span className="text-muted-foreground">All Sites</span>
+                            <span className="text-muted-foreground">Jade</span>
                           )}
                         </TableCell>
                         <TableCell className="font-mono text-sm">{link.ip_cidr || 'N/A'}</TableCell>

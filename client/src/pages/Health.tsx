@@ -213,7 +213,7 @@ export default function HealthPage() {
                         <div>
                           <div className="font-medium">{link.label}</div>
                           <div className="text-sm text-muted-foreground">
-                            {link.site_name || 'All Sites'} • {link.ip_cidr || 'No CIDR'}
+                            {link.site_name || 'Jade'} • {link.ip_cidr || 'No CIDR'}
                           </div>
                         </div>
                       </div>
