@@ -34,7 +34,7 @@ export default function Risks() {
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [newRisk, setNewRisk] = useState({
     site_id: "",
-    zone_id: "",
+    zone_id: "none",
     conduit_id: "",
     scenario: "",
     likelihood: 3,
@@ -117,7 +117,7 @@ export default function Risks() {
       setShowCreateDialog(false);
       setNewRisk({
         site_id: "",
-        zone_id: "",
+        zone_id: "none",
         conduit_id: "",
         scenario: "",
         likelihood: 3,
@@ -222,7 +222,7 @@ export default function Risks() {
                         <SelectValue placeholder="Select zone" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="">No specific zone</SelectItem>
+                        <SelectItem value="none">No specific zone</SelectItem>
                         {zones?.filter((zone: any) => zone.site_id === newRisk.site_id).map((zone: any) => (
                           <SelectItem key={zone.id} value={zone.id}>
                             {zone.name}

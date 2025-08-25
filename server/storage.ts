@@ -1,7 +1,7 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "@shared/schema";
-import { eq, and, desc, sql, gte, lte, or, like } from "drizzle-orm";
+import { eq, and, desc, asc, sql, gte, lte, or, like } from "drizzle-orm";
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
@@ -268,9 +268,9 @@ export class PostgreSQLStorage implements IStorage {
       
       return db.select().from(schema.controls)
         .where(sql`${schema.controls.id} = ANY(${controlIds})`)
-        .orderBy(asc(schema.controls.control_id));
+        .orderBy(asc(schema.controls.code));
     }
-    return db.select().from(schema.controls).orderBy(asc(schema.controls.control_id));
+    return db.select().from(schema.controls).orderBy(asc(schema.controls.code));
   }
 
   async createControl(control: schema.InsertControl): Promise<schema.Control> {
@@ -490,7 +490,7 @@ export class PostgreSQLStorage implements IStorage {
     
     return db.select().from(schema.controls)
       .where(sql`${schema.controls.id} = ANY(${controlIds})`)
-      .orderBy(asc(schema.controls.control_id));
+      .orderBy(asc(schema.controls.code));
   }
 
   async getHighRisks(siteId?: string): Promise<schema.Risk[]> {

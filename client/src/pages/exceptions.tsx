@@ -40,7 +40,7 @@ type Control = {
 
 export default function ExceptionsPage() {
   const [showForm, setShowForm] = useState(false);
-  const [selectedSiteId, setSelectedSiteId] = useState<string>("");
+  const [selectedSiteId, setSelectedSiteId] = useState<string>("all");
   const [formData, setFormData] = useState({
     policy_name: "",
     exception_type: "temporary" as const,
@@ -96,7 +96,7 @@ export default function ExceptionsPage() {
   });
 
   const handleSubmit = () => {
-    if (!formData.policy_name || !formData.justification || !selectedSiteId) {
+    if (!formData.policy_name || !formData.justification || !selectedSiteId || selectedSiteId === "all") {
       toast({
         title: "Error",
         description: "Please fill in all required fields",
@@ -164,7 +164,7 @@ export default function ExceptionsPage() {
                 <SelectValue placeholder="All sites" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="">All sites</SelectItem>
+                <SelectItem value="all">All sites</SelectItem>
                 {sites.map((site) => (
                   <SelectItem key={site.id} value={site.id}>
                     {site.name}

@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import express from "express";
 import multer from "multer";
-import { storage } from "./storage";
+import { storage, db } from "./storage";
 import { authenticateToken, requireRole, auditLog, generateToken, verifyPassword, hashPassword } from "./auth";
 import { reportGenerator } from "./reports";
 import { policyEngine } from "./policy-engine";
@@ -203,8 +203,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/frameworks/seed", authenticateToken, requireRole(['admin']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
     try {
       // First clean up duplicates and add slugs
-      const db = (storage as any).db;
-      
       // Delete existing frameworks to clean up duplicates
       await db.delete(schema.frameworks);
       
@@ -261,20 +259,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
       for (let i = 1; i < lines.length; i++) {
         const values = lines[i].split(',');
         const control = {
-          control_id: values[0],
-          title: values[1],
-          description: values[2],
-          owner_role: values[3],
-          review_cadence_days: parseInt(values[4]) || 90,
-          evidence_required: values[5],
-          status: 'planned'
+          framework_id: values[0] || '',
+          code: values[1] || '',
+          title: values[2] || '',
+          description: values[3] || '',
+          owner: values[4] || '',
+          applicability: values[5] || 'applicable',
+          review_cadence_days: parseInt(values[6]) || 90,
+          status: values[7] || 'planned'
         };
 
         try {
           await storage.createControl(control);
           created++;
         } catch (e) {
-          console.warn(`Control ${control.control_id} may already exist`);
+          console.warn(`Control ${control.code} may already exist`);
         }
       }
 
@@ -318,7 +317,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         if (frameworks.length === 0) continue;
 
         // Get control ID
-        const controls = await db.select().from(schema.controls).where(eq(schema.controls.control_id, controlId));
+        const controls = await db.select().from(schema.controls).where(eq(schema.controls.code, controlId));
         if (controls.length === 0) continue;
 
         try {
@@ -386,7 +385,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Then link to control
       const evidence = await storage.createControlEvidence({
         control_id: req.params.id,
-        evidence_id: vault.id
+        evidence_uri: vault.file_path,
+        site_id: req.body.site_id,
+        sha256: vault.sha256,
+        file_size: vault.file_size,
+        added_by: req.user!.id
       });
 
       res.json({ 

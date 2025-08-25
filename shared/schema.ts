@@ -92,15 +92,16 @@ export const frameworks = pgTable("frameworks", {
 // Controls
 export const controls = pgTable("controls", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  control_id: text("control_id").notNull().unique(), // e.g. GOV-01, PR-AC-01
+  framework_id: varchar("framework_id").notNull(),
+  code: text("code").notNull(),
   title: text("title").notNull(),
   description: text("description").notNull(),
-  owner_role: text("owner_role"), // Admin, Engineer, Analyst
-  review_cadence_days: integer("review_cadence_days").notNull().default(90),
-  evidence_required: text("evidence_required"),
+  owner: text("owner"),
+  applicability: text("applicability").notNull(),
+  review_cadence_days: integer("review_cadence_days").notNull(),
   last_review_at: timestamp("last_review_at"),
   next_review_at: timestamp("next_review_at"),
-  status: text("status").notNull().default("planned"), // planned, implemented, exception, not_applicable
+  status: text("status").notNull(),
   created_at: timestamp("created_at").notNull().default(sql`now()`)
 });
 
