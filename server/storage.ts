@@ -262,19 +262,38 @@ export class PostgreSQLStorage implements IStorage {
 
   async listControls(frameworkId?: string): Promise<schema.Control[]> {
     if (frameworkId) {
-      // Get controls mapped to this framework
+      // Get controls directly assigned to this framework
+      const directControls = await db.select().from(schema.controls)
+        .where(eq(schema.controls.framework_id, frameworkId))
+        .orderBy(asc(schema.controls.code));
+      
+      // Get controls mapped to this framework via control_framework_map
       const mappings = await db.select({
         controlId: schema.control_framework_map.control_id
       })
       .from(schema.control_framework_map)
       .where(eq(schema.control_framework_map.framework_id, frameworkId));
       
-      const controlIds = mappings.map(m => m.controlId);
-      if (controlIds.length === 0) return [];
+      if (mappings.length > 0) {
+        const controlIds = mappings.map(m => m.controlId);
+        const mappedControls = await db.select().from(schema.controls)
+          .where(sql`${schema.controls.id} = ANY(${controlIds})`)
+          .orderBy(asc(schema.controls.code));
+        
+        // Combine and deduplicate controls (direct + mapped)
+        const allControls = [...directControls];
+        const directControlIds = new Set(directControls.map(c => c.id));
+        
+        for (const mappedControl of mappedControls) {
+          if (!directControlIds.has(mappedControl.id)) {
+            allControls.push(mappedControl);
+          }
+        }
+        
+        return allControls.sort((a, b) => a.code.localeCompare(b.code));
+      }
       
-      return db.select().from(schema.controls)
-        .where(sql`${schema.controls.id} = ANY(${controlIds})`)
-        .orderBy(asc(schema.controls.code));
+      return directControls;
     }
     return db.select().from(schema.controls).orderBy(asc(schema.controls.code));
   }

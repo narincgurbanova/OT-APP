@@ -1,0 +1,87 @@
+Good news: your toast “**Demo controls seeded — 0 inserted, 24 updated**” means the controls are in the DB already. The reason you still see “**No controls found**” is almost certainly a mismatch between how the UI filters and how the API stores/returns controls (slug vs id, or a hidden filter).
+
+Do two quick sanity checks, then paste the fix request to Replit.
+
+---
+
+## 30-second sanity checks (no coding)
+
+1. Hard refresh the page (Ctrl/Cmd+Shift+R).
+2. Make sure the **Site** filter at the top is **All Sites** (frameworks are global).
+3. Click a different card (e.g., NIST), then click **IEC 62443** again.
+4. Try **Export Report** on IEC 62443—if the export is empty, the UI didn’t receive any controls.
+
+If the grid is still empty, send Replit the request below.
+
+---
+
+## Copy-paste to Replit (diagnose & fix)
+
+**Issue**
+After clicking **Load Demo Controls** I get *“0 inserted, 24 updated across all frameworks”*, but the framework cards still show **0 of 0 controls** and the controls grid is empty. The data exists but isn’t displayed.
+
+**Please do:**
+
+1. **Verify controls exist in DB**
+
+   * Count by framework using slug mapping:
+
+     ```sql
+     SELECT f.slug, COUNT(c.id) AS cnt
+     FROM controls c
+     JOIN frameworks f ON c.framework_id = f.id
+     GROUP BY f.slug;
+     ```
+
+     Expect non-zero counts for `iec-62443`, maybe others.
+
+2. **Check the controls list endpoint**
+
+   * Which query is the UI calling when I select IEC 62443?
+
+     * e.g. `GET /api/controls?framework_id=<uuid>` or `?framework_slug=iec-62443`
+   * Ensure the backend accepts **framework\_id** (preferred) OR **framework\_slug**, and correctly filters:
+
+     ```sql
+     WHERE c.framework_id = $framework_id
+     -- or
+     WHERE f.slug = $framework_slug
+     ```
+   * Make sure there’s **no hidden filter** (e.g., `is_active = true` / `site_id != null`) that would exclude results.
+
+3. **Make slug ↔ id usage consistent**
+
+   * Frontend: when a card is selected, pass the framework’s **id** to the list API.
+   * Backend: `GET /api/frameworks` must return both `{ id, slug, name }`.
+   * The **summary** endpoint should compute counts by `framework_id` (joins), not by a stale slug string.
+
+4. **Invalidate caches after seed/import**
+
+   * After successful `seed` or `import`, invalidate queries so:
+
+     * Cards refresh counts (`/api/frameworks/summary`)
+     * Controls grid refetches (`/api/controls?...`)
+
+5. **Acceptance**
+
+   * Selecting **IEC 62443** shows at least **24 controls** in the grid.
+   * Card shows non-zero “# of controls”.
+   * **Export Report** for IEC 62443 includes those controls.
+
+**(Optional quick test)**
+Expose a debug endpoint to confirm:
+
+```
+GET /api/controls/debug?slug=iec-62443   → returns first 5 controls (id, code, title)
+```
+
+---
+
+## After Replit fixes it (what you should do next)
+
+* Open **IEC 62443**, set a few controls to **Implemented**, assign **Owner**, set **Next Review**, and attach a PDF (Evidence Vault → hash chain).
+* **Network Segmentation** → set **SL-T** per zone so “Zones meeting SL-T %” moves.
+* **Suppliers** → set **62443-2-4** profile & evidence.
+* Generate a **Compliance Report** (IEC 62443 + IMO/ISM).
+
+If you want, I can also give you a larger IEC 62443 CSV so your card shows meaningful counts right after the fix.
