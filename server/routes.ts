@@ -14,6 +14,7 @@ import path from "path";
 import { handleMetrics } from "./metrics";
 import * as schema from "../shared/schema";
 import { eq, sql, and, isNull, ilike, or, desc, like } from "drizzle-orm";
+import * as XLSX from "xlsx";
 
 // Configure multer for file uploads
 const upload = multer({
@@ -41,6 +42,28 @@ const uploadCSV = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: 5 * 1024 * 1024 // 5MB limit for CSV files
+  }
+});
+
+const uploadExcel = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 50 * 1024 * 1024 // 50MB limit for Excel files
+  },
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = [
+      'application/vnd.ms-excel.sheet.macroEnabled.12', // .xlsm
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', // .xlsx
+      'application/vnd.ms-excel', // .xls
+      'application/octet-stream' // Sometimes .xlsm shows as this
+    ];
+    if (allowedTypes.includes(file.mimetype) || 
+        file.originalname.toLowerCase().endsWith('.xlsm') ||
+        file.originalname.toLowerCase().endsWith('.xlsx')) {
+      cb(null, true);
+    } else {
+      cb(new Error('Only Excel files (.xlsx, .xlsm) are allowed'));
+    }
   }
 });
 
@@ -326,14 +349,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // In-memory store for Excel import data (preview → commit workflow)
+  const excelImportStore = new Map<string, any>();
+
   // Excel import endpoints
-  app.post("/api/assets/import/xlsx", authenticateToken, requireRole(['admin', 'engineer']), upload.single('file'), async (req: AuthenticatedRequest, res) => {
+  app.post("/api/assets/import/xlsx", authenticateToken, requireRole(['admin', 'engineer']), uploadExcel.single('file'), async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.file) {
         return res.status(400).json({ error: "No file uploaded" });
       }
       
-      const { site_id, site_slug, mode = 'preview', retire_missing = false } = req.query;
+      const { site_id, site_slug, mode = 'preview' } = req.query;
+      
+      console.log(`Excel import: File ${req.file.originalname} (${req.file.size} bytes, ${req.file.mimetype})`);
       
       // Get site by ID or slug
       let siteRecord;
@@ -341,7 +369,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const sites = await db.select().from(schema.sites).where(eq(schema.sites.id, site_id as string));
         siteRecord = sites[0];
       } else if (site_slug) {
-        const sites = await db.select().from(schema.sites).where(sql`lower(${schema.sites.name}) = lower(${site_slug})`);
+        const sites = await db.select().from(schema.sites).where(sql`lower(replace(${schema.sites.name}, ' ', '-')) = lower(${site_slug})`);
         siteRecord = sites[0];
       }
       
@@ -349,75 +377,188 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "Site not found" });
       }
       
-      // For now, create a simple preview response
-      // In a full implementation, you would parse the Excel file here
+      // Parse Excel file with proper .xlsm support
+      let workbook;
+      try {
+        workbook = XLSX.read(req.file.buffer, { 
+          cellDates: true, 
+          raw: false,
+          type: 'buffer'
+        });
+      } catch (parseError) {
+        console.error('Excel parse error:', parseError);
+        return res.status(400).json({ 
+          error: "Failed to parse Excel file", 
+          details: parseError instanceof Error ? parseError.message : 'Unknown parsing error'
+        });
+      }
+      
+      // Find the appropriate sheet
+      const sheetNames = workbook.SheetNames;
+      let targetSheet = null;
+      
+      // Look for asset inventory sheet (case-insensitive)
+      const inventorySheets = ['Asset Inventory', 'Assets', 'Inventory', 'Asset_Inventory'];
+      for (const name of inventorySheets) {
+        const found = sheetNames.find(s => s.toLowerCase().includes(name.toLowerCase().replace('_', ' ')));
+        if (found) {
+          targetSheet = workbook.Sheets[found];
+          break;
+        }
+      }
+      
+      // Fallback to first visible sheet
+      if (!targetSheet && sheetNames.length > 0) {
+        targetSheet = workbook.Sheets[sheetNames[0]];
+      }
+      
+      if (!targetSheet) {
+        return res.status(400).json({ error: "No suitable worksheet found" });
+      }
+      
+      // Convert to JSON with header detection
+      const rawData = XLSX.utils.sheet_to_json(targetSheet, { header: 1, raw: false });
+      
+      if (rawData.length < 2) {
+        return res.status(400).json({ error: "Excel file must contain at least a header row and one data row" });
+      }
+      
+      // Header alias mapping (case/space-insensitive)
+      const headerAliases = {
+        'asset': ['asset', 'hostname', 'name', 'asset name'],
+        'ip': ['ip address', 'ip', 'ipaddress', 'ip_address'],
+        'mac': ['mac address', 'mac', 'macaddress', 'mac_address'],
+        'vendor': ['vendor', 'manufacturer', 'make'],
+        'model': ['model', 'product', 'device model'],
+        'firmware': ['firmware', 'version', 'fw version', 'software version'],
+        'os': ['os', 'operating system', 'operating_system'],
+        'type': ['type', 'role', 'asset type', 'device type', 'asset_type'],
+        'serial': ['serial', 'serial number', 'serial_number', 'sn'],
+        'zone': ['zone', 'level', 'ics level', 'network zone', 'security zone'],
+        'site': ['site', 'location', 'facility'],
+        'criticality': ['criticality', 'critical', 'importance', 'priority'],
+        'safety': ['safety impact', 'safety', 'safety_impact'],
+        'protocols': ['protocols', 'protocol', 'communication'],
+        'conduit': ['conduit', 'connected to', 'connection', 'network'],
+        'owner': ['owner', 'responsible', 'maintainer'],
+        'location': ['location', 'physical location', 'rack', 'cabinet'],
+        'notes': ['notes', 'comments', 'description', 'remarks'],
+        'last_seen': ['last seen', 'last_seen', 'discovered'],
+        'tags': ['tags', 'tag', 'labels']
+      };
+      
+      // Normalize header row
+      const headers = (rawData[0] as string[]).map(h => {
+        if (!h) return '';
+        const normalized = h.toString().toLowerCase().trim().replace(/\s+/g, ' ');
+        // Find matching alias
+        for (const [key, aliases] of Object.entries(headerAliases)) {
+          if (aliases.some(alias => normalized.includes(alias) || alias.includes(normalized))) {
+            return key;
+          }
+        }
+        return normalized;
+      });
+      
+      console.log(`Excel headers detected: ${headers.join(', ')}`);
+      
+      // Process data rows
+      const processedRows = [];
+      const errors: Array<{row: number, field: string, message: string}> = [];
+      let validRows = 0;
+      
+      for (let i = 1; i < rawData.length; i++) {
+        const rowData = rawData[i] as any[];
+        if (!rowData || rowData.every(cell => !cell || cell.toString().trim() === '')) {
+          continue; // Skip empty rows
+        }
+        
+        const row: any = {};
+        const rowErrors = [];
+        
+        for (let j = 0; j < headers.length && j < rowData.length; j++) {
+          const header = headers[j];
+          const value = rowData[j];
+          
+          if (value && value.toString().trim()) {
+            row[header] = value.toString().trim();
+          }
+        }
+        
+        // Basic validation
+        if (!row.asset && !row.ip) {
+          rowErrors.push('Missing both asset name and IP address');
+        }
+        
+        if (row.ip) {
+          const ipRegex = /^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/;
+          if (!ipRegex.test(row.ip)) {
+            rowErrors.push('Invalid IP address format');
+            errors.push({row: i + 1, field: 'ip', message: 'Invalid IP address format'});
+          }
+        }
+        
+        if (row.type) {
+          const validTypes = ['PLC', 'RTU', 'HMI', 'Server', 'Historian', 'Gateway', 'Switch', 'Firewall', 'EngineerStation', 'Workstation', 'Sensor', 'Other'];
+          if (!validTypes.some(t => t.toLowerCase() === row.type.toLowerCase())) {
+            rowErrors.push(`Invalid asset type: ${row.type}`);
+            errors.push({row: i + 1, field: 'type', message: `Invalid asset type: ${row.type}`});
+          }
+        }
+        
+        if (row.criticality) {
+          const validCriticality = ['1', '2', '3', '4', '5', 'low', 'medium', 'high', 'critical'];
+          if (!validCriticality.some(c => c.toLowerCase() === row.criticality.toLowerCase())) {
+            rowErrors.push(`Invalid criticality: ${row.criticality}`);
+            errors.push({row: i + 1, field: 'criticality', message: `Invalid criticality: ${row.criticality}`});
+          }
+        }
+        
+        processedRows.push({
+          row: i + 1,
+          data: row,
+          errors: rowErrors,
+          status: rowErrors.length === 0 ? 'valid' : 'error'
+        });
+        
+        if (rowErrors.length === 0) validRows++;
+      }
+      
       const uploadId = crypto.randomUUID();
       
-      // Mock preview data based on JADE template structure
+      // Store the processed data for commit phase
+      excelImportStore.set(uploadId, {
+        siteRecord,
+        processedRows,
+        filename: req.file.originalname,
+        uploaded_at: new Date()
+      });
+      
+      // Create response
       const preview = {
         upload_id: uploadId,
         site: siteRecord,
         summary: {
-          total_rows: 25,
-          valid_rows: 23,
-          invalid_rows: 2,
-          duplicate_serials: 1,
-          missing_zones: 2
+          total_rows: processedRows.length,
+          valid_rows: validRows,
+          invalid_rows: processedRows.length - validRows,
+          errors: errors.length
         },
-        sample_rows: [
-          {
-            row: 2,
-            status: 'valid',
-            data: {
-              hostname: 'JADE-PLC-001',
-              ip: '10.1.1.10',
-              vendor: 'Schneider Electric',
-              model: 'M580',
-              asset_type: 'PLC',
-              zone: 'L2-Control',
-              criticality: 'high'
-            }
-          },
-          {
-            row: 3,
-            status: 'warning',
-            data: {
-              hostname: 'JADE-HMI-002',
-              ip: '10.1.1.20',
-              vendor: 'Wonderware',
-              model: 'System Platform',
-              asset_type: 'HMI',
-              zone: 'L3-Operations',
-              criticality: 'medium'
-            },
-            warnings: ['Zone L3-Operations will be auto-created']
-          },
-          {
-            row: 15,
-            status: 'error',
-            data: {
-              hostname: 'JADE-SERVER-003',
-              ip: '256.1.1.30', // Invalid IP
-              vendor: 'Dell',
-              model: 'PowerEdge',
-              asset_type: 'Server'
-            },
-            errors: ['Invalid IP address format']
-          }
-        ],
-        validation_summary: {
-          ip_format_errors: 2,
-          missing_hostnames: 0,
-          duplicate_ips: 1,
-          unknown_asset_types: 0,
-          zones_to_create: ['L3-Operations', 'DMZ-External']
-        }
+        sample_rows: processedRows.slice(0, 10), // First 10 rows for preview
+        errors,
+        headers_detected: headers.filter(h => h && h !== ''),
+        filename: req.file.originalname
       };
       
       res.json(preview);
     } catch (error) {
       console.error('Excel import preview error:', error);
-      res.status(500).json({ error: "Failed to process Excel file" });
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+      console.error('Error stack:', error instanceof Error ? error.stack : 'No stack');
+      res.status(500).json({ 
+        error: "Failed to preview import", 
+        details: errorMessage
+      });
     }
   });
 
@@ -426,126 +567,191 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { upload_id } = req.params;
       const { retire_missing = false } = req.body;
       
-      // For demo purposes, create some sample imported assets
-      // In production, this would process the actual Excel data stored for this upload_id
-      
-      // Get Jade site
-      const sites = await db.select().from(schema.sites).where(sql`lower(${schema.sites.name}) LIKE '%jade%'`).limit(1);
-      if (sites.length === 0) {
-        return res.status(400).json({ error: "Jade site not found" });
+      // Get stored Excel import data
+      const importData = excelImportStore.get(upload_id);
+      if (!importData) {
+        return res.status(400).json({ error: "Import data not found. Please upload the file again." });
       }
       
-      const jadeSite = sites[0];
+      const { siteRecord, processedRows, filename } = importData;
       
-      // Get or create zones
-      const existingZones = await db.select().from(schema.zones).where(eq(schema.zones.site_id, jadeSite.id));
+      // Get or create zones based on imported data
+      const existingZones = await db.select().from(schema.zones).where(eq(schema.zones.site_id, siteRecord.id));
       const zoneMap = new Map(existingZones.map(z => [z.name.toLowerCase(), z.id]));
       
-      const zonesToCreate = [
-        { name: 'L2-Control', description: 'Level 2 Control Systems', sl_target: 'SL-3' },
-        { name: 'L3-Operations', description: 'Level 3 Operations', sl_target: 'SL-2' },
-        { name: 'DMZ-External', description: 'DMZ External Access', sl_target: 'SL-1' }
-      ];
-      
-      for (const zoneData of zonesToCreate) {
-        if (!zoneMap.has(zoneData.name.toLowerCase())) {
-          const newZone = await db.insert(schema.zones).values({
-            site_id: jadeSite.id,
-            name: zoneData.name,
-            description: zoneData.description,
-            sl_target: zoneData.sl_target
-          }).returning();
-          zoneMap.set(zoneData.name.toLowerCase(), newZone[0].id);
+      // Collect unique zones from processed rows
+      const zonesNeeded = new Set<string>();
+      for (const row of processedRows) {
+        if (row.data.zone && row.status === 'valid') {
+          zonesNeeded.add(row.data.zone);
         }
       }
       
-      // Sample imported assets for JADE
-      const importedAssets = [
-        {
-          site_id: jadeSite.id,
-          zone_id: zoneMap.get('l2-control'),
-          name: 'JADE-PLC-001',
-          ip: '10.1.1.10',
-          vendor: 'Schneider Electric',
-          model: 'M580 CPU',
-          firmware: 'v2.70',
-          criticality: 'high',
-          tags: JSON.stringify([{ type: 'import', source: 'excel', timestamp: new Date().toISOString() }, 'PLC', 'Control'])
-        },
-        {
-          site_id: jadeSite.id,
-          zone_id: zoneMap.get('l3-operations'),
-          name: 'JADE-HMI-002',
-          ip: '10.1.1.20',
-          vendor: 'Wonderware',
-          model: 'System Platform',
-          firmware: 'v2020',
-          criticality: 'medium',
-          tags: JSON.stringify([{ type: 'import', source: 'excel', timestamp: new Date().toISOString() }, 'HMI', 'Operations'])
-        },
-        {
-          site_id: jadeSite.id,
-          zone_id: zoneMap.get('l3-operations'),
-          name: 'JADE-HISTORIAN-001',
-          ip: '10.1.1.30',
-          vendor: 'OSIsoft',
-          model: 'PI Server',
-          firmware: 'v3.4.410',
-          criticality: 'medium',
-          tags: JSON.stringify([{ type: 'import', source: 'excel', timestamp: new Date().toISOString() }, 'Historian', 'Data'])
-        },
-        {
-          site_id: jadeSite.id,
-          zone_id: zoneMap.get('dmz-external'),
-          name: 'JADE-GATEWAY-001',
-          ip: '10.1.1.100',
-          vendor: 'Cisco',
-          model: 'ASR 1001-X',
-          firmware: 'IOS-XE 16.09',
-          criticality: 'critical',
-          tags: JSON.stringify([{ type: 'import', source: 'excel', timestamp: new Date().toISOString() }, 'Gateway', 'Network'])
+      // Create missing zones with appropriate security levels
+      for (const zoneName of zonesNeeded) {
+        if (!zoneMap.has(zoneName.toLowerCase())) {
+          let slTarget = 'SL-2'; // Default
+          let description = `${zoneName} Zone`;
+          
+          // Set appropriate security levels based on zone type
+          if (zoneName.toLowerCase().includes('l2') || zoneName.toLowerCase().includes('control')) {
+            slTarget = 'SL-3';
+            description = 'Level 2 Control Systems';
+          } else if (zoneName.toLowerCase().includes('l3') || zoneName.toLowerCase().includes('operation')) {
+            slTarget = 'SL-2';
+            description = 'Level 3 Operations';
+          } else if (zoneName.toLowerCase().includes('dmz') || zoneName.toLowerCase().includes('external')) {
+            slTarget = 'SL-1';
+            description = 'DMZ External Access';
+          }
+          
+          const newZone = await db.insert(schema.zones).values({
+            site_id: siteRecord.id,
+            name: zoneName,
+            description,
+            sl_target: slTarget
+          }).returning();
+          zoneMap.set(zoneName.toLowerCase(), newZone[0].id);
         }
-      ];
+      }
       
-      let inserted = 0;
-      for (const assetData of importedAssets) {
+      // Process valid rows and create assets
+      let inserted = 0, updated = 0, errors = 0;
+      const errorDetails = [];
+      
+      for (const row of processedRows) {
+        if (row.status !== 'valid') {
+          errors++;
+          errorDetails.push(`Row ${row.row}: ${row.errors.join(', ')}`);
+          continue;
+        }
+        
         try {
-          await db.insert(schema.assets).values(assetData);
-          inserted++;
+          // Map criticality values
+          let criticality = 'medium';
+          if (row.data.criticality) {
+            const crit = row.data.criticality.toLowerCase();
+            if (['1', 'low'].includes(crit)) criticality = 'low';
+            else if (['2', 'medium'].includes(crit)) criticality = 'medium';
+            else if (['3', 'high'].includes(crit)) criticality = 'high';
+            else if (['4', '5', 'critical'].includes(crit)) criticality = 'critical';
+          }
+          
+          // Normalize asset type
+          let assetType = 'Other';
+          if (row.data.type) {
+            const type = row.data.type;
+            const validTypes = ['PLC', 'RTU', 'HMI', 'Server', 'Historian', 'Gateway', 'Switch', 'Firewall', 'EngineerStation', 'Workstation', 'Sensor', 'Other'];
+            const found = validTypes.find(t => t.toLowerCase() === type.toLowerCase());
+            if (found) assetType = found;
+          }
+          
+          const assetData = {
+            site_id: siteRecord.id,
+            zone_id: row.data.zone ? zoneMap.get(row.data.zone.toLowerCase()) : null,
+            name: row.data.asset || `Asset-${row.data.ip}`,
+            ip: row.data.ip || null,
+            mac: row.data.mac || null,
+            vendor: row.data.vendor || null,
+            model: row.data.model || null,
+            firmware: row.data.firmware || null,
+            os: row.data.os || null,
+            serial_number: row.data.serial || null,
+            criticality,
+            protocols: row.data.protocols ? [row.data.protocols] : [],
+            owner: row.data.owner || null,
+            location: row.data.location || null,
+            notes: row.data.notes || null,
+            tags: JSON.stringify([
+              { type: 'import', source: 'excel', filename, timestamp: new Date().toISOString() },
+              assetType
+            ]),
+            last_seen: new Date()
+          };
+          
+          // UPSERT logic: Check for existing asset by serial, then hostname+site, then ip+site
+          let existingAsset = null;
+          
+          if (assetData.serial_number) {
+            [existingAsset] = await db.select().from(schema.assets)
+              .where(and(
+                eq(schema.assets.site_id, siteRecord.id),
+                eq(schema.assets.serial_number, assetData.serial_number)
+              )).limit(1);
+          }
+          
+          if (!existingAsset && assetData.name) {
+            [existingAsset] = await db.select().from(schema.assets)
+              .where(and(
+                eq(schema.assets.site_id, siteRecord.id),
+                eq(schema.assets.name, assetData.name)
+              )).limit(1);
+          }
+          
+          if (!existingAsset && assetData.ip) {
+            [existingAsset] = await db.select().from(schema.assets)
+              .where(and(
+                eq(schema.assets.site_id, siteRecord.id),
+                eq(schema.assets.ip, assetData.ip)
+              )).limit(1);
+          }
+          
+          if (existingAsset) {
+            // Update existing asset
+            await db.update(schema.assets)
+              .set(assetData)
+              .where(eq(schema.assets.id, existingAsset.id));
+            updated++;
+          } else {
+            // Insert new asset
+            await db.insert(schema.assets).values(assetData);
+            inserted++;
+          }
         } catch (e) {
-          console.warn('Asset insert error:', e);
+          console.error('Asset insert/update error:', e);
+          errors++;
+          errorDetails.push(`Row ${row.row}: Database error - ${e instanceof Error ? e.message : 'Unknown error'}`);
         }
       }
       
       // Create inventory snapshot
       const snapshotHash = crypto.createHash('sha256')
-        .update(JSON.stringify({ upload_id, timestamp: new Date().toISOString(), assets: importedAssets }))
+        .update(JSON.stringify({ upload_id, timestamp: new Date().toISOString(), filename, inserted, updated, errors }))
         .digest('hex');
       
       const snapshot = await db.insert(schema.inventory_snapshots).values({
-        site_id: jadeSite.id,
+        site_id: siteRecord.id,
         upload_id,
         snapshot_type: 'import',
         inserted,
-        updated: 0,
+        updated,
         retired: 0,
-        errors: 0,
+        errors,
         hash: snapshotHash,
         created_by: req.user!.id
       }).returning();
       
+      // Clean up stored import data
+      excelImportStore.delete(upload_id);
+      
+      const message = `Import completed: ${inserted} inserted, ${updated} updated`;
+      if (errors > 0) {
+        console.warn(`Import had ${errors} errors:`, errorDetails);
+      }
+      
       res.json({
-        message: `Import completed: ${inserted} assets imported to ${jadeSite.name}`,
+        message: `${message} to ${siteRecord.name}`,
         upload_id,
-        site: jadeSite,
+        site: siteRecord,
         summary: {
           inserted,
-          updated: 0,
+          updated,
           retired: 0,
-          errors: 0
+          errors
         },
         snapshot_id: snapshot[0].id,
-        hash: snapshotHash
+        hash: snapshotHash,
+        error_details: errors > 0 ? errorDetails : []
       });
     } catch (error) {
       console.error('Excel import commit error:', error);
