@@ -34,7 +34,7 @@ export default function Login() {
               <Shield className="text-white h-8 w-8" />
             </div>
           </div>
-          <CardTitle className="text-2xl font-bold">GEPZafiro OT</CardTitle>
+          <CardTitle className="text-2xl font-bold">GEPZAFIRO OT</CardTitle>
           <p className="text-sm text-gray-600">
             Advanced Cybersecurity Management Platform
           </p>

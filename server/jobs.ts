@@ -440,7 +440,7 @@ Previous Hash: ${seal.previous_hash || 'None (first seal)'}
 
 This cryptographic seal ensures the integrity of all audit log entries for the specified date.
 
-System: GEPZafiro OT Cybersecurity Program  
+System: GEPZAFIRO OT Cybersecurity Program  
 Generated: ${new Date().toISOString()}
     `;
 

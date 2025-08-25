@@ -121,7 +121,7 @@ Last Success: ${metrics.last_success || 'Never'}
 Failure Count: ${metrics.failure_count}
 Run Count: ${metrics.run_count}
 
-System: GEPZafiro OT Cybersecurity Program
+System: GEPZAFIRO OT Cybersecurity Program
 Time: ${new Date().toISOString()}
       `;
 

@@ -144,7 +144,7 @@ export default function Sidebar() {
             <Shield className="text-white h-6 w-6" />
           </div>
           <div>
-            <h1 className="text-xl font-bold">GEPZafiro OT</h1>
+            <h1 className="text-xl font-bold">GEPZAFIRO OT</h1>
             <p className="text-xs text-gray-400">Cybersecurity Program</p>
           </div>
         </div>
