@@ -395,9 +395,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       let targetSheet = null;
       let selectedSheetName = '';
       
-      const inventorySheets = ['Asset Inventory', 'Assets', 'Inventory', 'Asset_Inventory'];
+      const inventorySheets = ['Hardware', 'Software', 'Asset Inventory', 'Assets', 'Inventory', 'Asset_Inventory'];
       for (const name of inventorySheets) {
-        const found = sheetNames.find(s => s.toLowerCase().includes(name.toLowerCase().replace('_', ' ')));
+        const found = sheetNames.find(s => s.toLowerCase().trim() === name.toLowerCase().replace('_', ' '));
         if (found) {
           targetSheet = workbook.Sheets[found];
           selectedSheetName = found;
@@ -426,18 +426,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Get raw data
       const rawData = XLSX.utils.sheet_to_json(targetSheet, { header: 1, raw: false });
       
-      // Find header row by scanning first 10 rows
+      // Find header row by scanning first 20 rows (JADE files may have complex headers)
       let headerRowIndex = 0;
       let detectedHeaders = [];
       
       const normalize = (s = '') => s.replace(/\uFEFF/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
       
-      for (let i = 0; i < Math.min(10, rawData.length); i++) {
+      for (let i = 0; i < Math.min(20, rawData.length); i++) {
         const row = rawData[i] as any[];
         if (row && row.some(cell => cell && typeof cell === 'string')) {
           const normalized = row.map(h => normalize(h?.toString() || ''));
-          // Check if this looks like a header row (contains "asset", "ip", or "hostname")
-          if (normalized.some(h => h.includes('asset') || h.includes('ip') || h.includes('hostname'))) {
+          // Enhanced header detection for JADE files
+          if (normalized.some(h => 
+            h.includes('asset') || h.includes('ip') || h.includes('hostname') ||
+            h.includes('device') || h.includes('equipment') || h.includes('system') ||
+            h.includes('name') || h.includes('identifier') || h.includes('tag')
+          )) {
             headerRowIndex = i;
             detectedHeaders = normalized;
             break;
@@ -537,13 +541,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Find the appropriate sheet
       const sheetNames = workbook.SheetNames;
       let targetSheet = null;
+      let selectedSheetName = '';
       
-      // Look for asset inventory sheet (case-insensitive)
-      const inventorySheets = ['Asset Inventory', 'Assets', 'Inventory', 'Asset_Inventory'];
+      // Look for asset inventory sheet (case-insensitive) - prioritize Hardware/Software sheets  
+      const inventorySheets = ['Hardware', 'Software', 'Asset Inventory', 'Assets', 'Inventory', 'Asset_Inventory'];
       for (const name of inventorySheets) {
-        const found = sheetNames.find(s => s.toLowerCase().includes(name.toLowerCase().replace('_', ' ')));
+        const found = sheetNames.find(s => s.toLowerCase().trim() === name.toLowerCase().replace('_', ' '));
         if (found) {
           targetSheet = workbook.Sheets[found];
+          selectedSheetName = found;
           break;
         }
       }
@@ -551,6 +557,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Fallback to first visible sheet
       if (!targetSheet && sheetNames.length > 0) {
         targetSheet = workbook.Sheets[sheetNames[0]];
+        selectedSheetName = sheetNames[0];
       }
       
       if (!targetSheet) {
@@ -588,13 +595,47 @@ export async function registerRoutes(app: Express): Promise<Server> {
         'tags': ['tags', 'tag', 'labels']
       };
       
-      // Normalize header row
-      const headers = (rawData[0] as string[]).map(h => {
+      // Find header row by scanning first 20 rows (JADE files may have complex headers)
+      let headerRowIndex = 0;
+      let rawHeaders = [];
+      
+      const normalize = (s = '') => s.replace(/\uFEFF/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+      
+      for (let i = 0; i < Math.min(20, rawData.length); i++) {
+        const row = rawData[i] as any[];
+        if (row && row.some(cell => cell && typeof cell === 'string')) {
+          const normalized = row.map(h => normalize(h?.toString() || ''));
+          // Enhanced header detection for JADE files
+          if (normalized.some(h => 
+            h.includes('asset') || h.includes('ip') || h.includes('hostname') ||
+            h.includes('device') || h.includes('equipment') || h.includes('system') ||
+            h.includes('name') || h.includes('identifier') || h.includes('tag') ||
+            h.includes('machine') || h.includes('host')
+          )) {
+            headerRowIndex = i;
+            rawHeaders = row.map(h => h?.toString() || '');
+            break;
+          }
+        }
+      }
+      
+      if (rawHeaders.length === 0) {
+        // Fallback to first row if no clear header found
+        rawHeaders = (rawData[0] as any[]).map(h => h?.toString() || '');
+      }
+      
+      console.log(`Header row ${headerRowIndex}: ${rawHeaders.join(', ')}`);
+      
+      // Normalize and map headers
+      const headers = rawHeaders.map(h => {
         if (!h) return '';
-        const normalized = h.toString().toLowerCase().trim().replace(/\s+/g, ' ');
+        const normalized = normalize(h);
         // Find matching alias
         for (const [key, aliases] of Object.entries(headerAliases)) {
-          if (aliases.some(alias => normalized.includes(alias) || alias.includes(normalized))) {
+          if (aliases.some(alias => {
+            const normalizedAlias = normalize(alias);
+            return normalized.includes(normalizedAlias) || normalizedAlias.includes(normalized);
+          })) {
             return key;
           }
         }
@@ -603,12 +644,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       console.log(`Excel headers detected: ${headers.join(', ')}`);
       
-      // Process data rows
+      // Process data rows (skip header row)
       const processedRows = [];
       const errors: Array<{row: number, field: string, message: string}> = [];
       let validRows = 0;
       
-      for (let i = 1; i < rawData.length; i++) {
+      const dataStartRow = headerRowIndex + 1;
+      for (let i = dataStartRow; i < rawData.length; i++) {
         const rowData = rawData[i] as any[];
         if (!rowData || rowData.every(cell => !cell || cell.toString().trim() === '')) {
           continue; // Skip empty rows
