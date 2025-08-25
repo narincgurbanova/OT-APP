@@ -23,6 +23,7 @@ export const NAV = [
   { label: "Jobs & Backups", path: "/backups", icon: "Database" },
   { label: "Report Scheduler", path: "/reports/schedules", icon: "CalendarClock" },
   { label: "PMS (Maintenance)", path: "/pms", icon: "ClipboardCheck" },
+  { label: "Critical Spares", path: "/spares", icon: "Package" },
 
   { heading: "Assurance" },
   { label: "Config & Firmware Integrity", path: "/integrity", icon: "FileDiff" },
@@ -36,11 +37,13 @@ export const NAV = [
   { heading: "Visibility" },
   { label: "Baseline & Drift", path: "/drift", icon: "Rss" },
   { label: "Topology Map", path: "/topology", icon: "Network" },
+  { label: "External Connections", path: "/external-connections", icon: "Cable" },
 
   { heading: "Compliance" },
   { label: "Suppliers", path: "/suppliers", icon: "Factory" },
   { label: "Reports", path: "/reports", icon: "BarChart3" },
   { label: "Training", path: "/training", icon: "GraduationCap" },
+  { label: "Licensing", path: "/licensing", icon: "FileKey" },
 
   { heading: "Admin" },
   { label: "Integrations", path: "/integrations", icon: "PlugZap" },

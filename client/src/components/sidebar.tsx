@@ -41,7 +41,10 @@ import {
   TimerReset,
   LifeBuoy,
   Trophy,
-  Route
+  Route,
+  Cable,
+  Package,
+  FileKey
 } from "lucide-react";
 
 // Icon mapping for dynamic icon rendering
@@ -79,7 +82,10 @@ const iconMap: Record<string, any> = {
   TimerReset,
   LifeBuoy,
   Trophy,
-  Route
+  Route,
+  Cable,
+  Package,
+  FileKey
 };
 
 interface NavBadge {

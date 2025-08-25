@@ -690,6 +690,54 @@ export const restore_drills = pgTable("restore_drills", {
   created_at: timestamp("created_at").notNull().default(sql`now()`)
 });
 
+// External Connections Register
+export const external_connections = pgTable("external_connections", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  site_id: varchar("site_id").notNull().references(() => sites.id),
+  name: text("name").notNull(),
+  owner: text("owner").notNull(),
+  purpose: text("purpose").notNull(),
+  conduit_id: varchar("conduit_id").references(() => conduits.id),
+  controls_ref: text("controls_ref"),
+  cert_doc_id: varchar("cert_doc_id"),
+  cert_expiry: timestamp("cert_expiry"),
+  last_review_at: timestamp("last_review_at"),
+  status: text("status").notNull().default("active"), // active, suspended, expired
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Licensing Tracker
+export const licenses = pgTable("licenses", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  vendor: text("vendor").notNull(),
+  product: text("product").notNull(),
+  version: text("version"),
+  license_id: text("license_id").notNull(),
+  seats: integer("seats"),
+  assigned: integer("assigned").default(0),
+  expiry: timestamp("expiry"),
+  site_id: varchar("site_id").references(() => sites.id),
+  asset_id: varchar("asset_id").references(() => assets.id),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Critical Spares
+export const spares = pgTable("spares", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  asset_id: varchar("asset_id").notNull().references(() => assets.id),
+  part_no: text("part_no").notNull(),
+  description: text("description").notNull(),
+  qty_on_hand: integer("qty_on_hand").notNull().default(0),
+  min_qty: integer("min_qty").notNull().default(1),
+  lead_time_days: integer("lead_time_days"),
+  location: text("location"),
+  supplier_id: varchar("supplier_id").references(() => suppliers.id),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Note: Add drawing_id column to existing zones and conduits tables via migration
+// This will be handled in the database schema update
+
 // Database indexes for performance (will be added manually if needed)
 
 // Type exports
@@ -794,6 +842,12 @@ export type MetricSample = typeof metric_samples.$inferSelect;
 export type InsertMetricSample = typeof metric_samples.$inferInsert;
 export type RestoreDrill = typeof restore_drills.$inferSelect;
 export type InsertRestoreDrill = typeof restore_drills.$inferInsert;
+export type ExternalConnection = typeof external_connections.$inferSelect;
+export type InsertExternalConnection = typeof external_connections.$inferInsert;
+export type License = typeof licenses.$inferSelect;
+export type InsertLicense = typeof licenses.$inferInsert;
+export type Spare = typeof spares.$inferSelect;
+export type InsertSpare = typeof spares.$inferInsert;
 
 // Zod schemas for validation
 export const insertUserSchema = createInsertSchema(users).omit({ id: true, created_at: true });
@@ -983,4 +1037,16 @@ export const insertRestoreDrillSchema = createInsertSchema(restore_drills).omit(
   id: true, 
   created_at: true,
   started_at: true 
+});
+export const insertExternalConnectionSchema = createInsertSchema(external_connections).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertLicenseSchema = createInsertSchema(licenses).omit({ 
+  id: true, 
+  created_at: true 
+});
+export const insertSpareSchema = createInsertSchema(spares).omit({ 
+  id: true, 
+  created_at: true 
 });

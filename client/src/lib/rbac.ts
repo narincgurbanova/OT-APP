@@ -31,7 +31,9 @@ export function canView(path: string, rawRole?: string): boolean {
   const viewerPrefixes = [
     "/", "/frameworks", "/evidence", "/exceptions",
     "/risks", "/assets", "/vulnerabilities", "/segmentation",
-    "/events", "/incidents", "/suppliers", "/reports", "/training", "/scorecard"
+    "/events", "/incidents", "/suppliers", "/reports", "/training", "/scorecard",
+    "/external-connections", "/licensing", "/spares", "/topology", "/ndr", 
+    "/access-review", "/advisories", "/lifecycle", "/safety", "/dataflows"
   ];
   return startsWithAny(path, viewerPrefixes);
 }

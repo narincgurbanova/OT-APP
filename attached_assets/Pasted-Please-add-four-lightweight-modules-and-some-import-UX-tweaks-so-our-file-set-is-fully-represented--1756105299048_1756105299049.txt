@@ -1,0 +1,71 @@
+Please add four lightweight modules and some import/UX tweaks so our file set is fully represented:
+
+External Connections Register (for EDEN link & other cross-zone/third-party links)
+
+Route: /external-connections (under Visibility or Assurance).
+
+Table: external_connections(id, site_id, name, owner, purpose, conduit_id?, controls_ref, cert_doc_id?, cert_expiry, last_review_at, status)
+
+Endpoints: GET/POST/PUT /api/external-connections*.
+
+UI: list + expiry badges; attach certification docs from Evidence Vault.
+
+KPI: connections with valid certification %, next expiries ≤90d.
+
+Licensing Tracker
+
+Route: /licensing (under Compliance).
+
+Table: licenses(id, vendor, product, version, license_id, seats, assigned, expiry, site_id?, asset_id?).
+
+Endpoints: GET/POST/PUT /api/licenses*, CSV import.
+
+Badges: licenses expiring ≤30/≤90 days.
+
+Link from Asset detail: show licenses tied to that asset.
+
+Critical Spares
+
+Route: /spares (under Operations).
+
+Table: spares(id, asset_id, part_no, description, qty_on_hand, min_qty, lead_time_days, location, supplier_id?).
+
+Endpoints: GET/POST/PUT /api/spares*, CSV import.
+
+KPIs: % assets meeting min spares, items below min, items with long lead time.
+
+Drawings linkage & viewer
+
+Keep files in Evidence Vault, add a relation drawing_id on zones/conduits.
+
+Route: /topology shows “Open drawing” button when linked.
+
+Support PDF/PNG/SVG preview.
+
+Quality-of-life additions (small):
+
+Evidence Vault tags: Procedures, Firewall, IP-Map, Backups, BCP/DRP, Drawings, Licensing, Spares, External-Connections.
+
+CSV import templates for: Assets, IPs, Licenses, Spares, External Connections.
+
+Asset detail: extra tabs Config History, Licenses, Spares, NDR (Darktrace) history.
+
+Make “Promote to Incident” available from NDR and Drift boards.
+
+Acceptance criteria
+
+New sidebar items visible (Admin), RBAC enforced, no 404s.
+
+You can add an EDEN/external connection with cert & expiry; shows on conduit and appears in Compliance report.
+
+License tracker shows expiring items and links to assets; CSV import works.
+
+Spares tracker shows items below min and links to assets; CSV import works.
+
+Topology/Zone page can open linked ICSR drawings.
+
+TL;DR
+
+Yes: vulnerabilities, backups/DR, risks, inventories, procedures, access reviews, firewalls/IP maps are already covered.
+
+Add three small structured trackers (External Connections, Licensing, Spares) and link drawings to zones to cover the rest without leaving things as loose files.

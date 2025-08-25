@@ -20,6 +20,9 @@ import Exceptions from "@/pages/exceptions";
 import Vulnerabilities from "@/pages/vulnerabilities";
 import PatchCampaigns from "@/pages/patch-campaigns";
 import Stub from "@/pages/Stub";
+import ExternalConnections from "@/pages/ExternalConnections";
+import Licensing from "@/pages/Licensing";
+import Spares from "@/pages/Spares";
 import Sidebar from "@/components/sidebar";
 import Header from "@/components/header";
 
@@ -245,6 +248,24 @@ function Router() {
           <Stub title="Data Flow Approvals" />
         </ProtectedRoute>
       </Route>
+      
+      {/* New lightweight modules */}
+      <Route path="/external-connections">
+        <ProtectedRoute>
+          <ExternalConnections />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/licensing">
+        <ProtectedRoute>
+          <Licensing />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/spares">
+        <ProtectedRoute>
+          <Spares />
+        </ProtectedRoute>
+      </Route>
+      
       <Route component={NotFound} />
     </Switch>
   );

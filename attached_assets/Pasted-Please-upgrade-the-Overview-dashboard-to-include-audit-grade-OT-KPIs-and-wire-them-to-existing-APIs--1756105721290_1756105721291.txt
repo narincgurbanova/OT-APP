@@ -1,0 +1,84 @@
+Please upgrade the Overview dashboard to include audit-grade OT KPIs and wire them to existing APIs.
+
+A) New tiles (with sources)
+
+Controls Implemented % → /api/frameworks/summary
+
+Evidence Coverage % → /api/frameworks/summary
+
+Reviews On-Time % → /api/frameworks/summary
+
+Backups: Last result + 30-day success % → /api/backups
+
+Restore Drill: PASS/FAIL + days since → /api/backups/restore-test (latest run)
+
+Audit Seals Chain: OK/FAIL → /api/audit/seals (/verify)
+
+Darktrace Breaches 7/30d (Crit/High) → /api/ndr/darktrace/summary?range=7|30
+
+Policy Violations 7/30d → /api/policies/drift/summary?range=7|30
+
+MTTD / MTTR → /api/incidents/metrics?range=90
+
+Vulnerabilities (Crit/High) → /api/vulns?severity=...&status=Open
+
+Certificates Expiring ≤30/≤90 → /api/certificates/expiring?days=30|90
+
+Patch Campaigns Progress → /api/patches/summary?period=this-quarter
+
+Sensor Health OK % / Queue Age → /api/health/sites, /api/health/sensors
+
+PMS On-Time % / Overdue → /api/pms/kpis
+
+External Connections Valid Cert % → /api/external-connections?expiring=...
+
+Licenses Expiring ≤90 → /api/licenses?expiring=90
+
+Exceptions (Open/Expired) → /api/exceptions/summary
+
+Zones meeting SL-T % → /api/segmentation/summary
+
+B) Replace “SL-2 Target” tile
+
+Show “Zones meeting SL-T” as a percentage; click → /segmentation.
+
+C) Trends & freshness
+
+Implement a simple trend sparkline for events/policy and incidents (Last 30 days).
+
+Show “Last updated <timestamp>” using the slowest KPI in the set.
+
+Ensure site filter (All Sites / Serpentina / Jade) affects all tiles.
+
+D) Aggregator endpoint (one call from the UI)
+
+Create GET /api/overview?site_id=<uuid|all>&range=30 returning:
+
+{
+  "compliance": {"implemented_pct": 0.62, "evidence_pct": 0.57, "reviews_on_time_pct": 0.91,
+                 "by_framework": [{"name":"IEC 62443","pct":0.58}, ...]},
+  "integrity": {"backup": {"last":"ok","success30":0.97}, "restore_drill":{"status":"PASS","days_since":32},
+                "audit_seals":{"chain":"OK"}},
+  "detection": {"darktrace":{"crit_high_7":2,"crit_high_30":5},
+                "policy_violations":{"last7":9,"last30":21}, "mttd_hours":2.4, "mttr_hours":14.7},
+  "hygiene": {"vulns":{"critical":1,"high":3}, "certs":{"exp30":2,"exp90":4}, "patch":{"quarter_pct":0.44}},
+  "ops": {"sensors_ok_pct":0.95, "ingest_queue_s":18, "pms":{"on_time_pct":0.86,"overdue":3}},
+  "exposure": {"external_connections_valid_pct":0.9, "licenses_exp90":3, "exceptions":{"open":2,"expired":0}},
+  "segmentation": {"zones_meeting_slt_pct":0.83},
+  "meta": {"refreshed_at":"2025-08-24T12:05:00Z"}
+}
+
+
+The Overview page should render from this one endpoint and link each tile to its detail route.
+
+E) Acceptance criteria
+
+All tiles populate for All Sites and for each individual site.
+
+Every tile links to the correct detail page.
+
+“Zones meeting SL-T %” replaces the ambiguous “SL-2 Target”.
+
+Title case Jade Offshore Facility everywhere.
+
+Overview refresh does one API call (/api/overview) and updates all tiles; nav badges stay in sync.

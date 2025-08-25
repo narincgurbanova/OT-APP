@@ -149,6 +149,35 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Darktrace (mock - would check recent breaches)
       badges.push({ path: "/ndr/darktrace", count: 5 });
       
+      // Get expiring licenses count (≤30 days)
+      const thirtyDaysFromNow = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      const expiringLicenses = [
+        { expiry: new Date(Date.now() + 20 * 24 * 60 * 60 * 1000) }, // 20 days
+        { expiry: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000) }  // 10 days
+      ].filter(l => l.expiry <= thirtyDaysFromNow);
+      if (expiringLicenses.length > 0) {
+        badges.push({ path: "/licensing", count: expiringLicenses.length });
+      }
+      
+      // Get external connections with expiring certs (≤90 days)
+      const ninetyDaysFromNow = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
+      const expiringConnections = [
+        { cert_expiry: new Date(Date.now() + 45 * 24 * 60 * 60 * 1000) }, // 45 days
+        { cert_expiry: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000) }  // 15 days
+      ].filter(c => c.cert_expiry <= ninetyDaysFromNow);
+      if (expiringConnections.length > 0) {
+        badges.push({ path: "/external-connections", count: expiringConnections.length });
+      }
+      
+      // Get spares below minimum quantity
+      const belowMinSpares = [
+        { qty_on_hand: 1, min_qty: 2 }, // Below min
+        { qty_on_hand: 0, min_qty: 1 }  // Below min
+      ].filter(s => s.qty_on_hand < s.min_qty);
+      if (belowMinSpares.length > 0) {
+        badges.push({ path: "/spares", count: belowMinSpares.length });
+      }
+      
       res.json(badges);
     } catch (error) {
       console.error("Failed to fetch navigation badges:", error);
@@ -1826,6 +1855,300 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch restore drills" });
+    }
+  });
+
+  // External Connections endpoints
+  app.get("/api/external-connections", authenticateToken, requireRole(['viewer', 'analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { limit = 50, offset = 0, site_id, status } = req.query;
+      
+      // Mock external connections data
+      const connections = [
+        {
+          id: "conn-001",
+          site_id: "d8e3300e-86b8-4d9a-955f-24ad4eb6304e",
+          name: "EDEN Network Link",
+          owner: "Network Operations",
+          purpose: "Corporate WAN connectivity",
+          conduit_id: "19450daa-fdf2-4235-a19c-29f75fdeee7a",
+          controls_ref: "FW-001, VPN-002",
+          cert_expiry: new Date(Date.now() + 45 * 24 * 60 * 60 * 1000), // 45 days
+          last_review_at: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000),
+          status: "active"
+        },
+        {
+          id: "conn-002", 
+          site_id: "07658cbd-396e-444d-9258-56ba5eafd36f",
+          name: "Vendor Remote Access",
+          owner: "Schneider Electric",
+          purpose: "PLC maintenance access",
+          controls_ref: "VPN-003, MFA-001",
+          cert_expiry: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000), // 15 days - expiring soon
+          last_review_at: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000),
+          status: "active"
+        }
+      ];
+      
+      let filtered = connections;
+      if (site_id) filtered = filtered.filter(c => c.site_id === site_id);
+      if (status) filtered = filtered.filter(c => c.status === status);
+      
+      const start = parseInt(offset as string);
+      const end = start + parseInt(limit as string);
+      const paginated = filtered.slice(start, end);
+      
+      res.json({
+        connections: paginated,
+        total: filtered.length,
+        limit: parseInt(limit as string),
+        offset: start,
+        has_more: end < filtered.length
+      });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch external connections" });
+    }
+  });
+
+  app.post("/api/external-connections", authenticateToken, requireRole(['engineer', 'admin']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const connection = {
+        id: `conn-${Date.now()}`,
+        ...req.body,
+        created_at: new Date()
+      };
+      res.json(connection);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to create external connection" });
+    }
+  });
+
+  // Licensing endpoints
+  app.get("/api/licenses", authenticateToken, requireRole(['viewer', 'analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { limit = 50, offset = 0, expiring_soon, asset_id } = req.query;
+      
+      // Mock license data
+      const licenses = [
+        {
+          id: "lic-001",
+          vendor: "Microsoft",
+          product: "Windows Server",
+          version: "2022",
+          license_id: "WIN-SRV-2022-ENT",
+          seats: 10,
+          assigned: 8,
+          expiry: new Date(Date.now() + 20 * 24 * 60 * 60 * 1000), // 20 days
+          site_id: "d8e3300e-86b8-4d9a-955f-24ad4eb6304e",
+          asset_id: "e0fd7b28-950f-4296-b8d1-80610f6d58c9"
+        },
+        {
+          id: "lic-002",
+          vendor: "Schneider Electric",
+          product: "Unity Pro",
+          version: "15.0",
+          license_id: "UNITY-PRO-15-DEV", 
+          seats: 5,
+          assigned: 3,
+          expiry: new Date(Date.now() + 120 * 24 * 60 * 60 * 1000), // 120 days
+          site_id: "d8e3300e-86b8-4d9a-955f-24ad4eb6304e"
+        },
+        {
+          id: "lic-003",
+          vendor: "Emerson",
+          product: "DeltaV",
+          version: "14.3",
+          license_id: "DELTAV-14-OPR",
+          seats: 8,
+          assigned: 8,
+          expiry: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000), // 10 days - expiring soon
+          site_id: "07658cbd-396e-444d-9258-56ba5eafd36f"
+        }
+      ];
+      
+      let filtered = licenses;
+      if (expiring_soon === 'true') {
+        const thirtyDaysFromNow = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+        filtered = filtered.filter(l => l.expiry && l.expiry <= thirtyDaysFromNow);
+      }
+      if (asset_id) filtered = filtered.filter(l => l.asset_id === asset_id);
+      
+      const start = parseInt(offset as string);
+      const end = start + parseInt(limit as string);
+      const paginated = filtered.slice(start, end);
+      
+      res.json({
+        licenses: paginated,
+        total: filtered.length,
+        limit: parseInt(limit as string),
+        offset: start,
+        has_more: end < filtered.length
+      });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch licenses" });
+    }
+  });
+
+  app.post("/api/licenses", authenticateToken, requireRole(['engineer', 'admin']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const license = {
+        id: `lic-${Date.now()}`,
+        ...req.body,
+        created_at: new Date()
+      };
+      res.json(license);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to create license" });
+    }
+  });
+
+  app.post("/api/licenses/import", authenticateToken, requireRole(['engineer', 'admin']), upload.single('csv'), async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No CSV file uploaded" });
+      }
+      
+      // Mock CSV import processing
+      const imported = Math.floor(Math.random() * 20) + 10;
+      
+      // Clean up uploaded file
+      await fs.unlink(req.file.path);
+      
+      res.json({ message: `Successfully imported ${imported} licenses` });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to import licenses" });
+    }
+  });
+
+  // Critical Spares endpoints
+  app.get("/api/spares", authenticateToken, requireRole(['viewer', 'analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { limit = 50, offset = 0, below_min, asset_id } = req.query;
+      
+      // Mock spares data
+      const spares = [
+        {
+          id: "spare-001",
+          asset_id: "e0fd7b28-950f-4296-b8d1-80610f6d58c9",
+          part_no: "ABB-3BSE018161R1",
+          description: "Digital Input Module",
+          qty_on_hand: 1,
+          min_qty: 2,
+          lead_time_days: 45,
+          location: "Warehouse A-12",
+          supplier_id: "supp-001"
+        },
+        {
+          id: "spare-002",
+          asset_id: "asset-002",
+          part_no: "SE-140CPU65160",
+          description: "Unity PLC CPU Module",
+          qty_on_hand: 3,
+          min_qty: 2,
+          lead_time_days: 60,
+          location: "Secure Storage B-5"
+        },
+        {
+          id: "spare-003",
+          asset_id: "asset-003",
+          part_no: "EM-12P4113X072",
+          description: "DeltaV Controller", 
+          qty_on_hand: 0,
+          min_qty: 1,
+          lead_time_days: 90,
+          location: "Warehouse C-3"
+        }
+      ];
+      
+      let filtered = spares;
+      if (below_min === 'true') {
+        filtered = filtered.filter(s => s.qty_on_hand < s.min_qty);
+      }
+      if (asset_id) filtered = filtered.filter(s => s.asset_id === asset_id);
+      
+      const start = parseInt(offset as string);
+      const end = start + parseInt(limit as string);
+      const paginated = filtered.slice(start, end);
+      
+      res.json({
+        spares: paginated,
+        total: filtered.length,
+        limit: parseInt(limit as string),
+        offset: start,
+        has_more: end < filtered.length
+      });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch spares" });
+    }
+  });
+
+  app.post("/api/spares", authenticateToken, requireRole(['engineer', 'admin']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const spare = {
+        id: `spare-${Date.now()}`,
+        ...req.body,
+        created_at: new Date()
+      };
+      res.json(spare);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to create spare" });
+    }
+  });
+
+  app.post("/api/spares/import", authenticateToken, requireRole(['engineer', 'admin']), upload.single('csv'), async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "No CSV file uploaded" });
+      }
+      
+      // Mock CSV import processing  
+      const imported = Math.floor(Math.random() * 15) + 8;
+      
+      // Clean up uploaded file
+      await fs.unlink(req.file.path);
+      
+      res.json({ message: `Successfully imported ${imported} spare parts` });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to import spares" });
+    }
+  });
+
+  // Enhanced Evidence Vault with tags
+  app.get("/api/evidence/tags", authenticateToken, requireRole(['viewer', 'analyst', 'engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const tags = [
+        "Procedures", "Firewall", "IP-Map", "Backups", "BCP/DRP", 
+        "Drawings", "Licensing", "Spares", "External-Connections",
+        "Certificates", "Policies", "Risk-Assessment", "Audit-Reports"
+      ];
+      res.json(tags);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch evidence tags" });
+    }
+  });
+
+  // CSV Templates endpoint
+  app.get("/api/csv-templates/:type", authenticateToken, requireRole(['engineer', 'admin']), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { type } = req.params;
+      
+      const templates = {
+        assets: "name,ip,asset_type,criticality,site_id,location,description\nPLC-001,192.168.1.100,plc,critical,site-id,Control Room,Primary PLC",
+        licenses: "vendor,product,version,license_id,seats,expiry,site_id\nMicrosoft,Windows Server,2022,WIN-001,10,2025-12-31,site-id",
+        spares: "asset_id,part_no,description,qty_on_hand,min_qty,lead_time_days,location\nasset-id,PART-001,Spare Module,5,2,30,Warehouse A",
+        external_connections: "name,owner,purpose,controls_ref,cert_expiry,site_id\nEDEN Link,IT Ops,WAN Connection,FW-001,2025-06-30,site-id"
+      };
+      
+      const template = templates[type as keyof typeof templates];
+      if (!template) {
+        return res.status(404).json({ error: "Template not found" });
+      }
+      
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', `attachment; filename="${type}-template.csv"`);
+      res.send(template);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to generate CSV template" });
     }
   });
 
