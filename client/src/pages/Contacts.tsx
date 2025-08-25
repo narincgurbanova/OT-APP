@@ -53,31 +53,21 @@ export default function Contacts() {
   });
 
   // Fetch contacts with filters
+  const buildQueryString = () => {
+    const params = new URLSearchParams();
+    if (selectedSite !== "all") params.append("site_id", selectedSite);
+    if (selectedOrgType !== "all") params.append("org_type", selectedOrgType);
+    if (selectedPosition !== "all") params.append("position", selectedPosition);
+    if (searchTerm) params.append("search", searchTerm);
+    return params.toString();
+  };
+
+  const queryString = buildQueryString();
+  const contactsUrl = queryString ? `/api/contacts?${queryString}` : "/api/contacts";
+
   const { data: contactsData, isLoading } = useQuery<ContactsResponse>({
     queryKey: ["/api/contacts", selectedSite, selectedOrgType, selectedPosition, searchTerm],
-    queryFn: async () => {
-      const params = new URLSearchParams();
-      if (selectedSite !== "all") params.append("site_id", selectedSite);
-      if (selectedOrgType !== "all") params.append("org_type", selectedOrgType);
-      if (selectedPosition !== "all") params.append("position", selectedPosition);
-      if (searchTerm) params.append("search", searchTerm);
-      
-      const queryString = params.toString();
-      const url = queryString ? `/api/contacts?${queryString}` : "/api/contacts";
-      
-      const response = await fetch(url, {
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json'
-        }
-      });
-      
-      if (!response.ok) {
-        throw new Error('Failed to fetch contacts');
-      }
-      
-      return response.json();
-    },
+    queryFn: () => fetch(contactsUrl).then(res => res.json()),
   });
 
   const getRoleTagBadge = (roleTag?: string) => {
@@ -203,7 +193,7 @@ export default function Contacts() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Sites</SelectItem>
-                  {sites?.map((site: any) => (
+                  {(sites as any[])?.map((site: any) => (
                     <SelectItem key={site.id} value={site.id}>
                       {site.name === "Jade offshore facility" ? "Jade Offshore Facility" : site.name}
                     </SelectItem>
