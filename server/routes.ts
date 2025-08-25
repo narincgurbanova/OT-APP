@@ -2614,6 +2614,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const assignments = await db
         .select({
           contact_id: schema.contact_assignments.contact_id,
+          site_id: schema.contact_assignments.site_id,
           site_name: schema.sites.name,
           position: schema.contact_assignments.position,
           is_primary: schema.contact_assignments.is_primary,
@@ -2659,12 +2660,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
+      // Only filter by position if not "all" AND if we want to exclude unassigned contacts
       if (position && position !== 'all') {
         filteredContacts = filteredContacts.filter(c => 
-          c.assignments.some((a: any) => a.position.toLowerCase().includes(position.toString().toLowerCase()))
+          c.assignments.some((a: any) => a.position?.toLowerCase().includes(position.toString().toLowerCase()))
         );
       }
       
+      // Only filter by site if not "all" AND if we want to exclude unassigned contacts  
       if (site_id && site_id !== 'all') {
         filteredContacts = filteredContacts.filter(c => 
           c.assignments.some((a: any) => a.site_id === site_id)
@@ -2748,12 +2751,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
+      // Only filter by position if not "all" - same logic as main endpoint
       if (position && position !== 'all') {
         filteredContacts = filteredContacts.filter(c => 
-          c.assignments.some((a: any) => a.position.toLowerCase().includes(position.toString().toLowerCase()))
+          c.assignments.some((a: any) => a.position?.toLowerCase().includes(position.toString().toLowerCase()))
         );
       }
       
+      // Only filter by site if not "all" - same logic as main endpoint
       if (site_id && site_id !== 'all') {
         filteredContacts = filteredContacts.filter(c => 
           c.assignments.some((a: any) => a.site_id === site_id)

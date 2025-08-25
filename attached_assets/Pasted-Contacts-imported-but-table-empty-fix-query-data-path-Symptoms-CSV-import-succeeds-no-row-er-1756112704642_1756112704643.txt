@@ -1,0 +1,152 @@
+Contacts imported but table empty (fix query + data path)”
+
+Symptoms
+
+CSV import succeeds (no row errors), but Contacts list/KPIs are 0.
+
+Network shows 200 on GET /api/contacts, body is [].
+
+Likely causes
+
+The list query does an INNER JOIN to contact_assignments, so contacts with no assignment disappear.
+
+site_id handling expects a UUID even when “All Sites”, causing an implicit filter to nothing.
+
+Read vs write DB: import writes to DATABASE_URL, but the list reads from a different/empty connection string.
+
+1) Verify we have data (run in psql)
+SELECT COUNT(*) AS orgs FROM organizations;
+SELECT COUNT(*) AS contacts FROM contacts;
+SELECT COUNT(*) AS assigns FROM contact_assignments;
+
+SELECT id, name, COALESCE(display_name,name) AS display_name FROM sites;
+-- sanity sample
+SELECT c.first_name, c.last_name, c.email, o.org_type,
+       ca.position, COALESCE(s.display_name,s.name) AS site
+FROM contacts c
+LEFT JOIN organizations o ON o.id=c.org_id
+LEFT JOIN contact_assignments ca ON ca.contact_id=c.id
+LEFT JOIN sites s ON s.id=ca.site_id
+ORDER BY c.last_name
+LIMIT 20;
+
+
+Expect non-zero counts and visible rows. If all zeros, imports landed in a different DB — confirm both the import code and the list code use the same process.env.DATABASE_URL.
+
+2) Make the list endpoint include unassigned contacts and handle “all”
+// server/controllers/contacts.ts
+export async function listContacts(req, res) {
+  const site = (req.query.site_id ?? 'all').toString().toLowerCase();
+  const orgType = (req.query.org_type ?? '').toLowerCase();
+  const position = (req.query.position ?? '').toLowerCase();
+  const q = (req.query.q ?? '').trim().toLowerCase();
+
+  // IMPORTANT: LEFT JOIN to keep contacts without assignments.
+  const sql = `
+    SELECT
+      c.id,
+      c.first_name, c.last_name, c.email, c.phone, c.title, c.role_tag,
+      o.org_name, o.org_type,
+      COALESCE(
+        json_agg(DISTINCT jsonb_build_object(
+          'site_id', s.id,
+          'site_name', COALESCE(s.display_name, s.name),
+          'position', ca.position,
+          'is_primary', ca.is_primary,
+          'on_call', ca.on_call
+        )) FILTER (WHERE ca.id IS NOT NULL),
+        '[]'
+      ) AS assignments
+    FROM contacts c
+    LEFT JOIN organizations o ON o.id = c.org_id
+    LEFT JOIN contact_assignments ca ON ca.contact_id = c.id
+    LEFT JOIN sites s ON s.id = ca.site_id
+    WHERE
+      ($1 = 'all' OR ca.site_id = $2)
+      AND ($3 = '' OR LOWER(o.org_type) = $3)
+      AND ($4 = '' OR LOWER(COALESCE(ca.position,'')) LIKE '%' || $4 || '%')
+      AND ($5 = '' OR LOWER(c.first_name || ' ' || c.last_name || ' ' || c.email || ' ' || COALESCE(o.org_name,'')) LIKE '%' || $5 || '%')
+    GROUP BY c.id, o.org_name, o.org_type
+    ORDER BY LOWER(c.last_name), LOWER(c.first_name)
+    LIMIT 500;
+  `;
+
+  const siteId = site === 'all' ? null : req.query.site_id; // keep uuid when provided
+  const params = [site, siteId, orgType, position, q];
+  const rows = await db.query(sql, params);
+  return res.json(rows.rows);
+}
+
+3) Make the summary match the same filters
+export async function contactsSummary(req, res) {
+  const site = (req.query.site_id ?? 'all').toString().toLowerCase();
+  const orgType = (req.query.org_type ?? '').toLowerCase();
+  const position = (req.query.position ?? '').toLowerCase();
+
+  const total = await db.one(`
+    SELECT COUNT(DISTINCT c.id)::int AS n
+    FROM contacts c
+    LEFT JOIN contact_assignments ca ON ca.contact_id=c.id
+    LEFT JOIN organizations o ON o.id=c.org_id
+    WHERE ($1='all' OR ca.site_id=$2)
+      AND ($3='' OR LOWER(o.org_type)=$3)
+      AND ($4='' OR LOWER(COALESCE(ca.position,'')) LIKE '%' || $4 || '%')
+  `, site === 'all' ? [site, null, orgType, position] : [site, req.query.site_id, orgType, position]);
+
+  const vendors = await db.one(`
+    SELECT COUNT(DISTINCT c.id)::int AS n
+    FROM contacts c
+    JOIN organizations o ON o.id=c.org_id
+    LEFT JOIN contact_assignments ca ON ca.contact_id=c.id
+    WHERE ($1='all' OR ca.site_id=$2)
+      AND LOWER(o.org_type)='vendor'
+      AND ($3='' OR LOWER(COALESCE(ca.position,'')) LIKE '%' || $3 || '%')
+  `, site === 'all' ? [site, null, position] : [site, req.query.site_id, position]);
+
+  const coverage = await db.one(`
+    WITH pos AS (
+      SELECT DISTINCT LOWER(position) p FROM contact_assignments
+      WHERE ($1='all' OR site_id=$2)
+    ),
+    covered AS (
+      SELECT DISTINCT LOWER(position) p FROM contact_assignments
+      WHERE is_primary=true AND ($1='all' OR site_id=$2)
+    )
+    SELECT
+      COALESCE((SELECT COUNT(*) FROM covered),0)::float
+      / NULLIF((SELECT COUNT(*) FROM pos),0) AS pct,
+      GREATEST((SELECT COUNT(*) FROM pos)-(SELECT COUNT(*) FROM covered),0) AS gaps
+  `, site === 'all' ? [site, null] : [site, req.query.site_id]);
+
+  res.json({
+    total: total.n,
+    vendors: vendors.n,
+    oncall_coverage_pct: coverage.pct || 0,
+    coverage_gaps: coverage.gaps || 0
+  });
+}
+
+4) Ensure both import and list use the same DB connection
+// server/db.ts
+const url = process.env.DATABASE_URL;          // single source
+export const db = new pg.Pool({ connectionString: url, ssl: { rejectUnauthorized: false } });
+
+
+Verify there is no second URL (e.g., READ_DB_URL) pointing to an empty DB.
+
+5) Invalidate caches after import/create
+// after successful import or Add Contact
+queryClient.invalidateQueries({ queryKey: ['contacts'] });
+queryClient.invalidateQueries({ queryKey: ['contactsSummary'] });
+
+6) Acceptance
+
+SELECT COUNT(*) FROM contacts; > 0
+
+GET /api/contacts?site_id=all returns rows
+
+Contacts page shows those rows with All Sites / All Types / All Positions
+
+Changing Site to Jade Offshore Facility narrows the list
+
+KPIs match the table
