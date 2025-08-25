@@ -352,14 +352,137 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // In-memory store for Excel import data (preview → commit workflow)
   const excelImportStore = new Map<string, any>();
 
-  // Excel import endpoints
+  // Debug endpoint for Excel import diagnostics
+  app.post("/api/assets/import/xlsx/debug", authenticateToken, requireRole(['admin', 'engineer']), uploadExcel.single('file'), async (req: AuthenticatedRequest, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ ok: false, stage: "upload", message: "No file uploaded" });
+      }
+      
+      console.log(`Excel debug: File ${req.file.originalname} (${req.file.size} bytes, ${req.file.mimetype})`);
+      
+      // Parse Excel file
+      let workbook;
+      try {
+        workbook = XLSX.read(req.file.buffer, { 
+          type: 'buffer',
+          cellDates: true, 
+          raw: false,
+          WTF: false
+        });
+      } catch (parseError) {
+        // Fallback: try without options
+        try {
+          workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
+        } catch (fallbackError) {
+          return res.json({
+            ok: false,
+            stage: "parse",
+            message: parseError instanceof Error ? parseError.message : 'Excel parsing failed',
+            meta: {
+              mimetype: req.file.mimetype,
+              size: req.file.size,
+              filename: req.file.originalname
+            }
+          });
+        }
+      }
+      
+      const sheetNames = workbook.SheetNames;
+      console.log(`Excel sheets found: ${sheetNames.join(', ')}`);
+      
+      // Find target sheet
+      let targetSheet = null;
+      let selectedSheetName = '';
+      
+      const inventorySheets = ['Asset Inventory', 'Assets', 'Inventory', 'Asset_Inventory'];
+      for (const name of inventorySheets) {
+        const found = sheetNames.find(s => s.toLowerCase().includes(name.toLowerCase().replace('_', ' ')));
+        if (found) {
+          targetSheet = workbook.Sheets[found];
+          selectedSheetName = found;
+          break;
+        }
+      }
+      
+      if (!targetSheet && sheetNames.length > 0) {
+        targetSheet = workbook.Sheets[sheetNames[0]];
+        selectedSheetName = sheetNames[0];
+      }
+      
+      if (!targetSheet) {
+        return res.json({
+          ok: false,
+          stage: "sheet_detection",
+          message: "No suitable worksheet found",
+          meta: {
+            mimetype: req.file.mimetype,
+            size: req.file.size,
+            sheetNames
+          }
+        });
+      }
+      
+      // Get raw data
+      const rawData = XLSX.utils.sheet_to_json(targetSheet, { header: 1, raw: false });
+      
+      // Find header row by scanning first 10 rows
+      let headerRowIndex = 0;
+      let detectedHeaders = [];
+      
+      const normalize = (s = '') => s.replace(/\uFEFF/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+      
+      for (let i = 0; i < Math.min(10, rawData.length); i++) {
+        const row = rawData[i] as any[];
+        if (row && row.some(cell => cell && typeof cell === 'string')) {
+          const normalized = row.map(h => normalize(h?.toString() || ''));
+          // Check if this looks like a header row (contains "asset", "ip", or "hostname")
+          if (normalized.some(h => h.includes('asset') || h.includes('ip') || h.includes('hostname'))) {
+            headerRowIndex = i;
+            detectedHeaders = normalized;
+            break;
+          }
+        }
+      }
+      
+      res.json({
+        ok: true,
+        meta: {
+          mimetype: req.file.mimetype,
+          size: req.file.size,
+          filename: req.file.originalname,
+          sheetNames,
+          selectedSheet: selectedSheetName,
+          headerRowIndex,
+          detectedHeaders,
+          totalRows: rawData.length,
+          sampleRows: rawData.slice(headerRowIndex + 1, headerRowIndex + 4)
+        }
+      });
+    } catch (error) {
+      console.error('Excel debug error:', error);
+      res.json({
+        ok: false,
+        stage: "unknown",
+        message: error instanceof Error ? error.message : 'Unknown error',
+        stack: error instanceof Error ? error.stack : undefined
+      });
+    }
+  });
+
+  // Excel import endpoints with comprehensive error handling
   app.post("/api/assets/import/xlsx", authenticateToken, requireRole(['admin', 'engineer']), uploadExcel.single('file'), async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.file) {
-        return res.status(400).json({ error: "No file uploaded" });
+        return res.status(400).json({ 
+          ok: false, 
+          stage: "upload", 
+          message: "No file uploaded",
+          meta: { mimetype: null, size: 0 }
+        });
       }
       
-      const { site_id, site_slug, mode = 'preview' } = req.query;
+      const { site_id, site_slug } = req.query;
       
       console.log(`Excel import: File ${req.file.originalname} (${req.file.size} bytes, ${req.file.mimetype})`);
       
@@ -374,23 +497,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       if (!siteRecord) {
-        return res.status(400).json({ error: "Site not found" });
+        return res.status(400).json({ 
+          ok: false, 
+          stage: "site_lookup", 
+          message: "Site not found",
+          meta: { site_id, site_slug }
+        });
       }
       
-      // Parse Excel file with proper .xlsm support
+      // Parse Excel file with proper .xlsm support and fallback
       let workbook;
       try {
         workbook = XLSX.read(req.file.buffer, { 
+          type: 'buffer',
           cellDates: true, 
           raw: false,
-          type: 'buffer'
+          WTF: false
         });
       } catch (parseError) {
         console.error('Excel parse error:', parseError);
-        return res.status(400).json({ 
-          error: "Failed to parse Excel file", 
-          details: parseError instanceof Error ? parseError.message : 'Unknown parsing error'
-        });
+        try {
+          workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
+          console.log('Excel fallback parsing succeeded');
+        } catch (fallbackError) {
+          return res.status(400).json({ 
+            ok: false,
+            stage: "parse",
+            message: parseError instanceof Error ? parseError.message : 'Excel parsing failed',
+            stack: parseError instanceof Error ? parseError.stack : undefined,
+            meta: {
+              mimetype: req.file.mimetype,
+              size: req.file.size,
+              filename: req.file.originalname
+            }
+          });
+        }
       }
       
       // Find the appropriate sheet
@@ -491,10 +632,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
         
         if (row.ip) {
-          const ipRegex = /^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/;
+          const ipRegex = /^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/;
           if (!ipRegex.test(row.ip)) {
             rowErrors.push('Invalid IP address format');
             errors.push({row: i + 1, field: 'ip', message: 'Invalid IP address format'});
+          } else {
+            // Check for multicast/broadcast
+            const parts = row.ip.split('.').map(Number);
+            if (parts[0] >= 224 && parts[0] <= 239) {
+              rowErrors.push('Multicast IP address not allowed');
+              errors.push({row: i + 1, field: 'ip', message: 'Multicast IP address not allowed'});
+            } else if (parts[0] === 255 || (parts[3] === 255 && parts[0] !== 127)) {
+              rowErrors.push('Broadcast IP address not allowed');
+              errors.push({row: i + 1, field: 'ip', message: 'Broadcast IP address not allowed'});
+            }
           }
         }
         
@@ -534,9 +685,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         uploaded_at: new Date()
       });
       
-      // Create response
+      // Create response in expected format
       const preview = {
         upload_id: uploadId,
+        inserted: 0,
+        updated: 0, 
+        retired: 0,
+        errors,
         site: siteRecord,
         summary: {
           total_rows: processedRows.length,
@@ -544,10 +699,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
           invalid_rows: processedRows.length - validRows,
           errors: errors.length
         },
-        sample_rows: processedRows.slice(0, 10), // First 10 rows for preview
-        errors,
+        sample_rows: processedRows.slice(0, 10),
         headers_detected: headers.filter(h => h && h !== ''),
-        filename: req.file.originalname
+        filename: req.file.originalname,
+        meta: {
+          ok: true,
+          stage: "complete"
+        }
       };
       
       res.json(preview);
@@ -556,8 +714,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const errorMessage = error instanceof Error ? error.message : 'Unknown error';
       console.error('Error stack:', error instanceof Error ? error.stack : 'No stack');
       res.status(500).json({ 
-        error: "Failed to preview import", 
-        details: errorMessage
+        ok: false,
+        stage: "unknown",
+        message: errorMessage,
+        stack: error instanceof Error ? error.stack : undefined,
+        meta: {
+          filename: req.file?.originalname || 'unknown'
+        }
       });
     }
   });
