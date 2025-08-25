@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
 import { Plus, Download, Upload, Search, Filter, User, Users, Phone, Mail, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -94,13 +95,13 @@ export default function Contacts() {
   const contactsUrl = queryString ? `/api/contacts?${queryString}` : "/api/contacts";
 
   const { data: contactsData, isLoading } = useQuery<ContactsResponse>({
-    queryKey: ["/api/contacts", selectedSite, selectedOrgType, selectedPosition, searchTerm],
-    queryFn: () => fetch(contactsUrl).then(res => res.json()),
+    queryKey: ["contacts", selectedSite, selectedOrgType, selectedPosition, searchTerm],
+    queryFn: () => apiRequest(contactsUrl),
   });
 
   // Fetch contacts summary with same filters
   const { data: contactsSummary } = useQuery({
-    queryKey: ["/api/contacts/summary", selectedSite, selectedOrgType, selectedPosition, searchTerm],
+    queryKey: ["contactsSummary", selectedSite, selectedOrgType, selectedPosition, searchTerm],
     queryFn: () => {
       const params = new URLSearchParams();
       if (selectedSite !== "all") params.append("site_id", selectedSite);
@@ -110,7 +111,7 @@ export default function Contacts() {
       
       const queryString = params.toString();
       const url = queryString ? `/api/contacts/summary?${queryString}` : "/api/contacts/summary";
-      return fetch(url).then(res => res.json());
+      return apiRequest(url);
     }
   });
 

@@ -53,8 +53,8 @@ export default function CSVImportDialog({
       setShowResults(true);
       
       // Invalidate queries to refresh data and KPIs
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts/summary"] });
+      queryClient.invalidateQueries({ queryKey: ["contacts"] });
+      queryClient.invalidateQueries({ queryKey: ["contactsSummary"] });
       queryClient.invalidateQueries({ queryKey: ["/api/organizations"] });
       
       if (result.errors.length === 0) {

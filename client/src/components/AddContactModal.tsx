@@ -59,8 +59,8 @@ export default function AddContactModal({ isOpen, onClose }: AddContactModalProp
       });
       
       // Refresh contacts data and KPIs
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/contacts/summary"] });
+      queryClient.invalidateQueries({ queryKey: ["contacts"] });
+      queryClient.invalidateQueries({ queryKey: ["contactsSummary"] });
       queryClient.invalidateQueries({ queryKey: ["/api/organizations"] });
       
       // Reset form and close modal
