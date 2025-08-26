@@ -46,6 +46,11 @@ const uploadCSV = multer({
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
+  app.get("/api/health", (_req, res) => {
+    console.log("[health] /api/health hit");
+    res.json({ ok: true });
+  });
+  
   // Authentication routes
   app.post("/api/auth/login", async (req, res) => {
     try {
