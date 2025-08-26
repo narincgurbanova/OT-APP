@@ -3144,7 +3144,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Combine contacts with their assignments
       const contactsWithAssignments = contacts.map(contact => ({
         ...contact,
-        organization: contact.organization.org_name ? contact.organization : null,
+        organization: contact.organization?.org_name ? contact.organization : null,
         assignments: assignmentsByContact[contact.id] || []
       }));
 
@@ -4229,7 +4229,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           if (intelItem) {
             const [vuln] = await db.insert(schema.vulnerabilities)
               .values({
-                asset_id: intelItem.matched_assets?.[0] || 'unknown',
+                asset_id: (intelItem as any).matched_assets?.[0] || 'unknown',
                 description: intelItem.summary || intelItem.title,
                 severity: intelItem.severity,
                 cve: Array.isArray(intelItem.cves) && intelItem.cves.length > 0 ? intelItem.cves[0] : null,
@@ -4249,7 +4249,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               description: req.body.description || notes,
               severity: req.body.severity || 'medium',
               status: 'open',
-              reported_by: req.user.id
+              reported_by: req.user!.id
             })
             .returning();
           ref_id = incident.id;
@@ -4263,7 +4263,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               impact: typeof req.body.impact === 'number' ? req.body.impact : 3,
               likelihood: typeof req.body.likelihood === 'number' ? req.body.likelihood : 3,
               risk_score: (typeof req.body.impact === 'number' ? req.body.impact : 3) * (typeof req.body.likelihood === 'number' ? req.body.likelihood : 3),
-              owner: req.user.id,
+              owner: req.user!.id,
               next_review_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
               status: 'active'
             })
