@@ -237,9 +237,9 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-blue-600">
-                    {Math.round((overview.compliance?.implemented_pct || 0) * 100)}%
+                    {Math.round(overview.compliance?.implemented_pct || 0)}%
                   </div>
-                  <Progress value={(overview.compliance?.implemented_pct || 0) * 100} className="mt-2" />
+                  <Progress value={overview.compliance?.implemented_pct || 0} className="mt-2" />
                 </CardContent>
               </Card>
             </Link>
@@ -251,9 +251,9 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-green-600">
-                    {Math.round((overview.compliance?.evidence_pct || 0) * 100)}%
+                    {Math.round(overview.compliance?.evidence_pct || 0)}%
                   </div>
-                  <Progress value={(overview.compliance?.evidence_pct || 0) * 100} className="mt-2" />
+                  <Progress value={overview.compliance?.evidence_pct || 0} className="mt-2" />
                 </CardContent>
               </Card>
             </Link>
@@ -265,9 +265,9 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-green-600">
-                    {Math.round((overview.compliance?.reviews_on_time_pct || 0) * 100)}%
+                    {Math.round(overview.compliance?.reviews_on_time_pct || 0)}%
                   </div>
-                  <Progress value={(overview.compliance?.reviews_on_time_pct || 0) * 100} className="mt-2" />
+                  <Progress value={overview.compliance?.reviews_on_time_pct || 0} className="mt-2" />
                 </CardContent>
               </Card>
             </Link>
@@ -279,9 +279,9 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-blue-600">
-                    {Math.round((overview.segmentation?.zones_meeting_slt_pct || 0) * 100)}%
+                    {Math.round(overview.segmentation?.zones_meeting_slt_pct || 0)}%
                   </div>
-                  <Progress value={(overview.segmentation?.zones_meeting_slt_pct || 0) * 100} className="mt-2" />
+                  <Progress value={overview.segmentation?.zones_meeting_slt_pct || 0} className="mt-2" />
                 </CardContent>
               </Card>
             </Link>
@@ -297,7 +297,7 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-lg font-bold">
-                    {Math.round((overview.integrity?.backup?.success30 || 0) * 100)}% (30d)
+                    {Math.round(overview.integrity?.backup?.success30 || 0)}% (30d)
                   </div>
                   <div className="text-sm text-muted-foreground">
                     Last: {(overview.integrity?.backup?.last || 'unknown').toUpperCase()}
@@ -433,7 +433,7 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-blue-600">
-                    {Math.round((overview.hygiene?.patch?.quarter_pct || 0) * 100)}%
+                    {Math.round(overview.hygiene?.patch?.quarter_pct || 0)}%
                   </div>
                   <div className="text-sm text-muted-foreground">
                     This quarter progress
@@ -515,7 +515,7 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-green-600">
-                    {Math.round(overview.ops.sensors_ok_pct * 100)}%
+                    {Math.round(overview.ops?.sensors_ok_pct || 0)}%
                   </div>
                   <div className="text-sm text-muted-foreground">
                     Queue: {overview.ops.ingest_queue_s}s
@@ -531,7 +531,7 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-green-600">
-                    {Math.round(overview.ops.pms.on_time_pct * 100)}%
+                    {Math.round(overview.ops?.pms?.on_time_pct || 0)}%
                   </div>
                   <div className="text-sm text-muted-foreground">
                     {overview.ops.pms.overdue} overdue
@@ -548,7 +548,7 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-green-600">
-                    {Math.round(overview.exposure.external_connections_valid_pct * 100)}%
+                    {Math.round(overview.exposure?.external_connections_valid_pct || 0)}%
                   </div>
                   <div className="text-sm text-muted-foreground">
                     Valid certificates
@@ -605,10 +605,10 @@ export default function Dashboard() {
                     <div className="flex justify-between items-center">
                       <span className="text-sm font-medium">{framework.name}</span>
                       <span className="text-sm text-muted-foreground">
-                        {Math.round(framework.pct * 100)}%
+                        {Math.round(framework.pct || 0)}%
                       </span>
                     </div>
-                    <Progress value={framework.pct * 100} className="h-2" />
+                    <Progress value={framework.pct || 0} className="h-2" />
                   </div>
                 ))}
               </div>
