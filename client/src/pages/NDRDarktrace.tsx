@@ -272,7 +272,7 @@ export default function NDRDarktracePage() {
           <h1 className="text-3xl font-bold text-foreground">NDR (Darktrace)</h1>
           <p className="text-muted-foreground">Network Detection and Response – Darktrace Sensors</p>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex gap-2">
           {/* Site Filter */}
           <div className="flex items-center gap-2">
             <Label htmlFor="site-filter" className="text-sm font-medium">Site:</Label>
