@@ -1,0 +1,29 @@
+Goal: Make the “NDR (Darktrace)” page left edge align exactly with the other sections (e.g., Events & Policies, Overview). The Darktrace content currently starts too far left.
+
+Acceptance criteria
+- The page title “NDR (Darktrace)” and the first content block align with the same left padding used by other pages at desktop widths.
+- No inline styles (CSP is strict). Use existing layout container or Tailwind utility classes.
+- Keep responsiveness identical to the rest of the app (≈ px-6 on mobile, px-8 on md+).
+- Do not change global header/sidebar widths.
+
+What to change
+1) Find the React component that renders the Darktrace route (look for text like “NDR (Darktrace)”, “Darktrace Sensors”, or the route path `/ndr/darktrace`). File is likely under `client/src/pages/…`.
+2) Compare how other pages are wrapped (e.g., Overview / Events). If the project uses a shared layout/container (e.g., `PageLayout`, `PageContainer`, `Shell`, etc.), wrap the Darktrace page in the SAME container.
+   - If there is no shared container, wrap the page content in a `<main>` with the same classes used on other pages. Example:
+     ```tsx
+     <main className="mx-auto w-full max-w-7xl px-6 md:px-8">
+       {/* existing Darktrace page content */}
+     </main>
+     ```
+3) Ensure you don’t double-nest padding (avoid adding extra px-* inside the new container unless other pages do).
+4) Keep all functionality and markup; only adjust layout wrappers/imports.
+5) Return **full file contents** of any files you modify or create (not diffs), so I can replace them directly.
+
+Verification steps
+- Start the app and open `/ndr/darktrace`, `/events`, and another section. Toggle between them and confirm the left edges of titles/content line up.
+- No CSP violations in the console (no inline styles/scripts introduced).
+
+Deliverables
+- The updated Darktrace page file (full content).
+- If you added a small shared container component (optional), include its full file and its import usage.
+- A brief note of which files you touched.
