@@ -2,3 +2,8 @@
 numpy
 pandas
 flask
+cvss
+matplotlib
+networkx
+pillow
+psycopg2-binary
