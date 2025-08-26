@@ -7,3 +7,5 @@ matplotlib
 networkx
 pillow
 psycopg2-binary
+schedule
+tenacity

@@ -24,6 +24,13 @@ import matplotlib.pyplot as plt
 import psycopg2
 from psycopg2.extras import RealDictCursor
 
+# Detection & Response imports
+import requests
+import schedule
+import time
+import threading
+from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
+
 warnings.filterwarnings('ignore')
 
 # RBAC Implementation
@@ -318,6 +325,25 @@ class DatabaseManager:
                         )
                     """)
                     
+                    # Incidents table for detection & response
+                    cur.execute("""
+                        CREATE TABLE IF NOT EXISTS ot_incidents (
+                            id SERIAL PRIMARY KEY,
+                            incident_type VARCHAR(100) NOT NULL,
+                            source VARCHAR(100) NOT NULL,
+                            severity VARCHAR(20) NOT NULL,
+                            title VARCHAR(500) NOT NULL,
+                            description TEXT,
+                            affected_assets TEXT[],
+                            status VARCHAR(50) DEFAULT 'Open',
+                            breach_count INTEGER DEFAULT 0,
+                            external_id VARCHAR(100),
+                            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                            resolved_at TIMESTAMP NULL
+                        )
+                    """)
+                    
                     conn.commit()
                     
         except psycopg2.Error as e:
@@ -384,6 +410,67 @@ class DatabaseManager:
         except psycopg2.Error as e:
             print(f"Error retrieving vulnerabilities: {e}")
             return []
+    
+    # Incident Management Methods
+    @require_admin_access
+    def insert_incident(self, incident_data: Dict) -> int:
+        """Insert new incident into database"""
+        try:
+            with self.get_connection() as conn:
+                with conn.cursor() as cur:
+                    cur.execute("""
+                        INSERT INTO ot_incidents (incident_type, source, severity, title, description, 
+                                                affected_assets, status, breach_count, external_id)
+                        VALUES (%(incident_type)s, %(source)s, %(severity)s, %(title)s, %(description)s, 
+                               %(affected_assets)s, %(status)s, %(breach_count)s, %(external_id)s)
+                        RETURNING id
+                    """, incident_data)
+                    incident_id = cur.fetchone()[0]
+                    conn.commit()
+                    return incident_id
+        except psycopg2.Error as e:
+            print(f"Error inserting incident: {e}")
+            return None
+    
+    @require_analyst_access
+    def get_incidents(self, status_filter: Optional[str] = None) -> List[Dict]:
+        """Retrieve incidents from database with optional status filter"""
+        try:
+            with self.get_connection() as conn:
+                with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                    if status_filter:
+                        cur.execute("SELECT * FROM ot_incidents WHERE status = %s ORDER BY created_at DESC", 
+                                   (status_filter,))
+                    else:
+                        cur.execute("SELECT * FROM ot_incidents ORDER BY created_at DESC")
+                    return [dict(row) for row in cur.fetchall()]
+        except psycopg2.Error as e:
+            print(f"Error retrieving incidents: {e}")
+            return []
+    
+    @require_admin_access
+    def update_incident_status(self, incident_id: int, status: str) -> bool:
+        """Update incident status"""
+        try:
+            with self.get_connection() as conn:
+                with conn.cursor() as cur:
+                    update_fields = ["status = %s", "updated_at = CURRENT_TIMESTAMP"]
+                    params = [status]
+                    
+                    if status.lower() in ['resolved', 'closed']:
+                        update_fields.append("resolved_at = CURRENT_TIMESTAMP")
+                    
+                    cur.execute(f"""
+                        UPDATE ot_incidents 
+                        SET {', '.join(update_fields)}
+                        WHERE id = %s
+                    """, params + [incident_id])
+                    
+                    conn.commit()
+                    return cur.rowcount > 0
+        except psycopg2.Error as e:
+            print(f"Error updating incident: {e}")
+            return False
 
 # Vulnerability Management Module
 class VulnerabilityManager:
@@ -645,6 +732,263 @@ class NetworkVisualization:
             'avg_connections_per_node': round(2 * self.graph.number_of_edges() / self.graph.number_of_nodes(), 1)
         }
 
+# Incident Management and Detection & Response Module
+class IncidentManager:
+    """Handles incident management with database integration and offline caching"""
+    
+    def __init__(self, db_manager: DatabaseManager):
+        self.db_manager = db_manager
+        self.cache_file = 'ot_incidents_cache.json'
+        self.offline_mode = False
+    
+    @require_admin_access 
+    def create_incident(self, incident_data: Dict) -> Optional[int]:
+        """Create new incident with automatic database and cache storage"""
+        try:
+            # Try database first
+            incident_id = self.db_manager.insert_incident(incident_data)
+            
+            if incident_id:
+                # Update cache on successful database insert
+                self._update_cache(incident_data, incident_id)
+                return incident_id
+            else:
+                # Fallback to cache only
+                return self._cache_incident(incident_data)
+                
+        except Exception as e:
+            print(f"⚠️ Error creating incident, using cache: {e}")
+            self.offline_mode = True
+            return self._cache_incident(incident_data)
+    
+    def _cache_incident(self, incident_data: Dict) -> int:
+        """Store incident in JSON cache file"""
+        try:
+            # Load existing cache
+            cache = self._load_cache()
+            
+            # Generate new ID
+            new_id = max([inc.get('id', 0) for inc in cache], default=0) + 1
+            
+            # Add timestamp and ID
+            incident_data['id'] = new_id
+            incident_data['created_at'] = datetime.now().isoformat()
+            incident_data['cached'] = True
+            
+            cache.append(incident_data)
+            
+            # Save cache
+            with open(self.cache_file, 'w') as f:
+                json.dump(cache, f, indent=2, default=str)
+                
+            print(f"📁 Incident cached locally (ID: {new_id})")
+            return new_id
+            
+        except Exception as e:
+            print(f"❌ Cache operation failed: {e}")
+            return None
+    
+    def _load_cache(self) -> List[Dict]:
+        """Load incidents from cache file"""
+        try:
+            if os.path.exists(self.cache_file):
+                with open(self.cache_file, 'r') as f:
+                    return json.load(f)
+            return []
+        except Exception as e:
+            print(f"⚠️ Cache load error: {e}")
+            return []
+    
+    def _update_cache(self, incident_data: Dict, incident_id: int):
+        """Update cache after successful database operation"""
+        try:
+            cache = self._load_cache()
+            incident_data['id'] = incident_id
+            incident_data['created_at'] = datetime.now().isoformat()
+            incident_data['cached'] = False
+            cache.append(incident_data)
+            
+            with open(self.cache_file, 'w') as f:
+                json.dump(cache, f, indent=2, default=str)
+                
+        except Exception as e:
+            print(f"⚠️ Cache update error: {e}")
+    
+    @require_analyst_access
+    def get_incidents(self, include_cached: bool = True) -> List[Dict]:
+        """Get incidents from database and optionally from cache"""
+        incidents = []
+        
+        try:
+            # Try database first
+            db_incidents = self.db_manager.get_incidents()
+            incidents.extend(db_incidents)
+        except Exception as e:
+            print(f"⚠️ Database unavailable, using cache: {e}")
+            self.offline_mode = True
+        
+        # Add cached incidents if requested and in offline mode
+        if include_cached or self.offline_mode:
+            cached_incidents = self._load_cache()
+            
+            # Filter out duplicates (same external_id)
+            existing_ids = {inc.get('external_id') for inc in incidents if inc.get('external_id')}
+            
+            for cached_inc in cached_incidents:
+                if cached_inc.get('external_id') not in existing_ids:
+                    incidents.append(cached_inc)
+        
+        # Sort by creation time (most recent first)
+        incidents.sort(key=lambda x: x.get('created_at', ''), reverse=True)
+        return incidents
+
+# Detection & Response Monitor with Scheduled Jobs
+class DetectionMonitor:
+    """Handles scheduled detection jobs with retry logic and offline resilience"""
+    
+    def __init__(self, incident_manager: IncidentManager):
+        self.incident_manager = incident_manager
+        self.darktrace_api_url = "https://jsonplaceholder.typicode.com/posts"  # Mock API
+        self.monitoring_active = False
+        self.last_check_time = None
+        self.monitor_thread = None
+    
+    @retry(
+        stop=stop_after_attempt(3),
+        wait=wait_exponential(multiplier=1, min=4, max=10),
+        retry=retry_if_exception_type((requests.RequestException, ConnectionError))
+    )
+    def _fetch_darktrace_data(self) -> Dict:
+        """Fetch breach data from Darktrace API with retry logic"""
+        headers = {
+            'User-Agent': 'OT-Cybersecurity-Dashboard/1.0',
+            'Accept': 'application/json'
+        }
+        
+        try:
+            response = requests.get(self.darktrace_api_url, headers=headers, timeout=10)
+            response.raise_for_status()
+            
+            data = response.json()
+            
+            # Mock breach detection logic using post count as breach indicator
+            breach_count = len(data) if isinstance(data, list) else 1
+            
+            return {
+                'breach_count': breach_count,
+                'timestamp': datetime.now().isoformat(),
+                'source': 'Darktrace',
+                'raw_data': data[:3] if isinstance(data, list) else data  # Limit data size
+            }
+            
+        except requests.RequestException as e:
+            print(f"🔄 API Request failed: {e}")
+            raise
+    
+    def _process_breaches(self, breach_data: Dict):
+        """Process breach data and create incidents if needed"""
+        breach_count = breach_data.get('breach_count', 0)
+        
+        if breach_count > 0:
+            print(f"🚨 Darktrace detected {breach_count} potential breaches")
+            
+            # Create incident for breaches
+            incident_data = {
+                'incident_type': 'Security Breach',
+                'source': 'Darktrace', 
+                'severity': 'High' if breach_count > 5 else 'Medium',
+                'title': f'Darktrace Security Alert - {breach_count} Potential Breaches',
+                'description': f'Automated detection identified {breach_count} potential security breaches requiring investigation',
+                'affected_assets': ['Network Perimeter', 'OT Environment'],
+                'status': 'Open',
+                'breach_count': breach_count,
+                'external_id': f"DARK-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+            }
+            
+            incident_id = self.incident_manager.create_incident(incident_data)
+            
+            if incident_id:
+                print(f"✅ Created incident ID: {incident_id} for {breach_count} breaches")
+            else:
+                print(f"⚠️ Failed to create incident, data cached locally")
+        else:
+            print(f"✅ Darktrace check complete - No breaches detected")
+    
+    def check_darktrace_breaches(self):
+        """Main breach checking function called by scheduler"""
+        print(f"🔍 [{datetime.now().strftime('%H:%M:%S')}] Checking Darktrace for new breaches...")
+        
+        try:
+            breach_data = self._fetch_darktrace_data()
+            self._process_breaches(breach_data)
+            self.last_check_time = datetime.now()
+            
+        except Exception as e:
+            print(f"❌ Darktrace check failed: {e}")
+            
+            # In offline mode, create a connectivity incident
+            if not self.incident_manager.offline_mode:
+                connectivity_incident = {
+                    'incident_type': 'System Alert',
+                    'source': 'Detection Monitor',
+                    'severity': 'Medium', 
+                    'title': 'Darktrace API Connectivity Issue',
+                    'description': f'Failed to connect to Darktrace API: {str(e)}',
+                    'affected_assets': ['Monitoring System'],
+                    'status': 'Open',
+                    'breach_count': 0,
+                    'external_id': f"CONN-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+                }
+                
+                self.incident_manager.create_incident(connectivity_incident)
+    
+    def start_monitoring(self):
+        """Start scheduled monitoring in background thread"""
+        if self.monitoring_active:
+            print("⚠️ Monitoring already active")
+            return
+        
+        print("🚀 Starting Darktrace monitoring (every 5 minutes)...")
+        
+        # Schedule the job
+        schedule.every(5).minutes.do(self.check_darktrace_breaches)
+        
+        # Run once immediately
+        self.check_darktrace_breaches()
+        
+        # Start background thread
+        self.monitoring_active = True
+        self.monitor_thread = threading.Thread(target=self._monitor_loop, daemon=True)
+        self.monitor_thread.start()
+        
+        print("✅ Detection monitoring started successfully")
+    
+    def stop_monitoring(self):
+        """Stop scheduled monitoring"""
+        if not self.monitoring_active:
+            print("⚠️ Monitoring not active")
+            return
+            
+        self.monitoring_active = False
+        schedule.clear()
+        print("🛑 Detection monitoring stopped")
+    
+    def _monitor_loop(self):
+        """Background monitoring loop"""
+        while self.monitoring_active:
+            schedule.run_pending()
+            time.sleep(30)  # Check every 30 seconds for scheduled jobs
+    
+    def get_monitoring_status(self) -> Dict:
+        """Get current monitoring status"""
+        return {
+            'active': self.monitoring_active,
+            'last_check': self.last_check_time.isoformat() if self.last_check_time else None,
+            'offline_mode': self.incident_manager.offline_mode,
+            'scheduled_jobs': len(schedule.jobs),
+            'next_run': str(schedule.next_run()) if schedule.jobs else None
+        }
+
 def create_flask_app():
     """
     Enhanced Flask integration with vulnerability and network visualization APIs
@@ -663,6 +1007,8 @@ def create_flask_app():
     db_manager = DatabaseManager()
     vuln_manager = VulnerabilityManager(db_manager)
     network_viz = NetworkVisualization()
+    incident_manager = IncidentManager(db_manager)
+    detection_monitor = DetectionMonitor(incident_manager)
     
     # Enhanced HTML template with vulnerability and network sections
     HTML_TEMPLATE = """
@@ -720,6 +1066,7 @@ def create_flask_app():
             <div class="tab active" onclick="showTab('compliance')">📋 Compliance</div>
             <div class="tab" onclick="showTab('vulnerabilities')">🔍 Vulnerabilities</div>
             <div class="tab" onclick="showTab('network')">🌐 Network Topology</div>
+            <div class="tab" onclick="showTab('incidents')">🚨 Incidents</div>
         </div>
         
         <!-- Compliance Tab -->
@@ -779,6 +1126,24 @@ def create_flask_app():
             </div>
         </div>
         
+        <!-- Incidents Tab -->
+        <div id="incidents" class="tab-content">
+            <div class="section">
+                <h2>🚨 Security Incidents & Detection Response</h2>
+                <p><em>Real-time incident tracking with automated Darktrace breach monitoring</em></p>
+                <h3>📊 Monitoring Status</h3>
+                <p><em>Check status via <a href="/api/monitoring/status">/api/monitoring/status</a></em></p>
+                <h3>📋 Recent Incidents</h3>
+                <p><em>View incidents via <a href="/api/incidents">/api/incidents</a></em></p>
+                <h3>🔧 Management Controls</h3>
+                <ul>
+                    <li><strong>Start Monitoring:</strong> POST <a href="/api/monitoring/start">/api/monitoring/start</a></li>
+                    <li><strong>Stop Monitoring:</strong> POST <a href="/api/monitoring/stop">/api/monitoring/stop</a></li>
+                    <li><strong>Manual Check:</strong> POST <a href="/api/monitoring/check">/api/monitoring/check</a></li>
+                </ul>
+            </div>
+        </div>
+        
         <div class="section">
             <p><em>Last updated: {{ current_time }}</em></p>
             <p><strong>API Endpoints:</strong></p>
@@ -789,6 +1154,11 @@ def create_flask_app():
                 <li><a href="/api/assets">/api/assets</a> - Asset inventory</li>
                 <li><a href="/api/network-diagram">/api/network-diagram</a> - Network topology diagram</li>
                 <li><a href="/api/network-stats">/api/network-stats</a> - Network statistics</li>
+                <li><a href="/api/incidents">/api/incidents</a> - Security incidents (GET/POST)</li>
+                <li><a href="/api/monitoring/status">/api/monitoring/status</a> - Detection monitoring status</li>
+                <li><a href="/api/monitoring/start">/api/monitoring/start</a> - Start monitoring (POST)</li>
+                <li><a href="/api/monitoring/stop">/api/monitoring/stop</a> - Stop monitoring (POST)</li>
+                <li><a href="/api/monitoring/check">/api/monitoring/check</a> - Manual breach check (POST)</li>
             </ul>
         </div>
     </body>
@@ -883,6 +1253,105 @@ def create_flask_app():
         try:
             vuln_manager.sync_to_database()
             return jsonify({'message': 'Vulnerabilities synced successfully'})
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+    
+    # Incident Management API Endpoints
+    @app.route('/api/incidents')
+    def api_get_incidents():
+        """Get all incidents from database and cache"""
+        try:
+            incidents = incident_manager.get_incidents()
+            return jsonify({
+                'incidents': incidents,
+                'total_count': len(incidents),
+                'offline_mode': incident_manager.offline_mode,
+                'last_updated': datetime.now().isoformat()
+            })
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+    
+    @app.route('/api/incidents', methods=['POST'])
+    def api_create_incident():
+        """Create new incident"""
+        try:
+            incident_data = request.json
+            if not incident_data:
+                return jsonify({'error': 'No incident data provided'}), 400
+            
+            incident_id = incident_manager.create_incident(incident_data)
+            if incident_id:
+                return jsonify({
+                    'message': 'Incident created successfully',
+                    'incident_id': incident_id,
+                    'cached': incident_manager.offline_mode
+                }), 201
+            else:
+                return jsonify({'error': 'Failed to create incident'}), 500
+                
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+    
+    @app.route('/api/incidents/<int:incident_id>/status', methods=['PATCH'])
+    def api_update_incident_status(incident_id):
+        """Update incident status"""
+        try:
+            data = request.json
+            if not data or 'status' not in data:
+                return jsonify({'error': 'Status field required'}), 400
+            
+            success = db_manager.update_incident_status(incident_id, data['status'])
+            if success:
+                return jsonify({'message': 'Incident status updated successfully'})
+            else:
+                return jsonify({'error': 'Failed to update incident or incident not found'}), 404
+                
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+    
+    # Detection & Response Monitoring API Endpoints
+    @app.route('/api/monitoring/status')
+    def api_monitoring_status():
+        """Get detection monitoring status"""
+        try:
+            status = detection_monitor.get_monitoring_status()
+            return jsonify(status)
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+    
+    @app.route('/api/monitoring/start', methods=['POST'])
+    def api_start_monitoring():
+        """Start detection monitoring"""
+        try:
+            detection_monitor.start_monitoring()
+            return jsonify({
+                'message': 'Detection monitoring started',
+                'status': detection_monitor.get_monitoring_status()
+            })
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+    
+    @app.route('/api/monitoring/stop', methods=['POST'])
+    def api_stop_monitoring():
+        """Stop detection monitoring"""
+        try:
+            detection_monitor.stop_monitoring()
+            return jsonify({
+                'message': 'Detection monitoring stopped',
+                'status': detection_monitor.get_monitoring_status()
+            })
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+    
+    @app.route('/api/monitoring/check', methods=['POST'])
+    def api_manual_check():
+        """Manually trigger Darktrace breach check"""
+        try:
+            detection_monitor.check_darktrace_breaches()
+            return jsonify({
+                'message': 'Manual breach check completed',
+                'timestamp': datetime.now().isoformat()
+            })
         except Exception as e:
             return jsonify({'error': str(e)}), 500
     
@@ -1032,6 +1501,54 @@ def main():
         except Exception as e:
             print(f"⚠️ Network visualization failed: {e}")
     
+    # Detection & Response demonstration
+    if db_manager:
+        print(f"\n🚨 DETECTION & RESPONSE SYSTEM")
+        print("-" * 80)
+        
+        try:
+            # Initialize incident management and detection monitor
+            incident_manager = IncidentManager(db_manager)
+            detection_monitor = DetectionMonitor(incident_manager)
+            
+            print("✅ Incident management system initialized")
+            print("✅ Detection monitoring system initialized")
+            
+            # Demonstrate manual breach check
+            print(f"\n🔍 TESTING DARKTRACE INTEGRATION")
+            print("   • Performing manual breach check...")
+            detection_monitor.check_darktrace_breaches()
+            
+            # Check for any incidents created
+            incidents = incident_manager.get_incidents()
+            if incidents:
+                print(f"   • Found {len(incidents)} incidents in system")
+                for inc in incidents[:3]:  # Show first 3
+                    status_icon = "🚨" if inc.get('severity') == 'High' else "⚠️"
+                    print(f"     {status_icon} {inc.get('title', 'Unknown')} (Status: {inc.get('status', 'Unknown')})")
+            else:
+                print("   • No incidents found - system clean")
+            
+            # Show monitoring status
+            status = detection_monitor.get_monitoring_status()
+            print(f"\n📊 MONITORING STATUS")
+            print(f"   • Active: {status['active']}")
+            print(f"   • Last Check: {status['last_check'] or 'Never'}")
+            print(f"   • Offline Mode: {status['offline_mode']}")
+            print(f"   • Scheduled Jobs: {status['scheduled_jobs']}")
+            
+            # Demonstrate starting monitoring (comment out for demo to avoid background thread)
+            print(f"\n🚀 MONITORING CAPABILITIES")
+            print("   • Automated monitoring every 5 minutes")
+            print("   • Retry logic with exponential backoff") 
+            print("   • Offline caching when database unavailable")
+            print("   • Automatic incident creation for breaches")
+            print("   • API endpoints for start/stop/status control")
+            print("   • Note: Use /api/monitoring/start to activate in production")
+            
+        except Exception as e:
+            print(f"⚠️ Detection system demo failed: {e}")
+    
     # Demonstrate admin functions
     print(f"\n🔧 ADMINISTRATIVE FUNCTIONS")
     print("-" * 80)
@@ -1083,15 +1600,27 @@ def main():
     print("   python -c \"from ot_cybersecurity_dashboard import create_flask_app; create_flask_app().run(host='0.0.0.0', port=5001, debug=True)\"")
     print("\n📊 Streamlit App:")
     print("   streamlit run ot_cybersecurity_dashboard.py")
-    print("\n🔗 New API Endpoints:")
-    print("   • /api/vulns - Vulnerability data with CVSS scoring")
-    print("   • /api/vulns/high-risk - High-risk vulnerabilities only")
-    print("   • /api/assets - Asset inventory from database")
-    print("   • /api/network-diagram - Network topology as base64 PNG")
-    print("   • /api/network-stats - Network topology statistics")
-    print("   • /api/sync-vulns (POST) - Sync vulnerabilities to database")
+    print("\n🔗 Enhanced API Endpoints:")
+    print("   📊 Risk & Compliance:")
+    print("     • /api/vulns - Vulnerability data with CVSS scoring")
+    print("     • /api/vulns/high-risk - High-risk vulnerabilities only")
+    print("     • /api/assets - Asset inventory from database")
+    print("     • /api/compliance - Compliance framework data")
+    print("     • /api/alerts - Active compliance alerts")
+    print("   🌐 Network Visualization:")
+    print("     • /api/network-diagram - Network topology as base64 PNG")
+    print("     • /api/network-stats - Network topology statistics")
+    print("   🚨 Detection & Response:")
+    print("     • /api/incidents - Security incidents (GET/POST)")
+    print("     • /api/incidents/<id>/status (PATCH) - Update incident status")
+    print("     • /api/monitoring/status - Detection monitoring status")
+    print("     • /api/monitoring/start (POST) - Start automated monitoring")
+    print("     • /api/monitoring/stop (POST) - Stop automated monitoring") 
+    print("     • /api/monitoring/check (POST) - Manual breach check")
+    print("   🔧 Management:")
+    print("     • /api/sync-vulns (POST) - Sync vulnerabilities to database")
     print("\n📖 Python Module Usage:")
-    print("   from ot_cybersecurity_dashboard import OTCyberSecurityDashboard, VulnerabilityManager, DatabaseManager")
+    print("   from ot_cybersecurity_dashboard import OTCyberSecurityDashboard, VulnerabilityManager, DatabaseManager, IncidentManager, DetectionMonitor")
 
 if __name__ == "__main__":
     # Check if running in Streamlit
