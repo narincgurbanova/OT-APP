@@ -664,8 +664,9 @@ export function registerRoutes(app: express.Application) {
     }
   });
 
-  // Frameworks & Controls
-  app.get("/api/frameworks", authenticateToken, async (req: AuthenticatedRequest, res) => {
+  // Frameworks & Controls (no auth in dev mode)
+  const isDev = process.env.NODE_ENV === 'development';
+  app.get("/api/frameworks", isDev ? [] : [authenticateToken], async (req: AuthenticatedRequest, res) => {
     try {
       const frameworks = await db.select().from(schema.frameworks).orderBy(schema.frameworks.created_at);
       res.json(frameworks);
@@ -694,8 +695,8 @@ export function registerRoutes(app: express.Application) {
     }
   });
 
-  // Framework seed endpoint with UPSERT by slug
-  app.post("/api/frameworks/seed", authenticateToken, requireRole(['admin']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
+  // Framework seed endpoint with UPSERT by slug (no auth in dev mode)
+  app.post("/api/frameworks/seed", isDev ? [] : [authenticateToken, requireRole(['admin']), auditLog('create')], async (req: AuthenticatedRequest, res) => {
     try {
       // First clean up duplicates and add slugs
       // Delete existing frameworks to clean up duplicates
@@ -731,13 +732,132 @@ export function registerRoutes(app: express.Application) {
     }
   });
 
-  // Framework summary with compliance metrics (by slug)
-  app.get("/api/frameworks/:slug/summary", authenticateToken, async (req: AuthenticatedRequest, res) => {
+  // Framework summary with compliance metrics (by slug) (no auth in dev mode)
+  app.get("/api/frameworks/:slug/summary", isDev ? [] : [authenticateToken], async (req: AuthenticatedRequest, res) => {
     try {
       const summary = await storage.getFrameworkSummary(req.params.slug);
       res.json(summary);
     } catch (error) {
       res.status(500).json({ error: "Failed to get framework summary" });
+    }
+  });
+
+  // Framework demo controls endpoint (alias to /api/controls/seed) (no auth in dev mode)
+  app.post("/api/frameworks/demo-controls", isDev ? [] : [authenticateToken, requireRole(['admin']), auditLog('create')], async (req: AuthenticatedRequest, res) => {
+    try {
+      // Get all frameworks
+      const frameworks = await db.select().from(schema.frameworks);
+      const frameworkMap = new Map(frameworks.map(f => [f.slug, f.id]));
+      
+      const demoControls = [
+        // IEC 62443 Controls
+        { framework_slug: 'iec-62443', code: 'SR-1.1', title: 'Human User Identification and Authentication', description: 'The control system shall provide the capability to identify and authenticate all human users', owner: 'Security Team', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'iec-62443', code: 'SR-1.2', title: 'Software Process and Device Identification and Authentication', description: 'The control system shall provide the capability to identify and authenticate all software processes and devices', owner: 'Engineering Team', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'iec-62443', code: 'SR-2.1', title: 'Authorization Enforcement', description: 'The control system shall enforce approved authorizations for logical access', owner: 'Security Team', review_cadence_days: 90, status: 'planned' },
+        
+        // NIST CSF 2.0 Controls
+        { framework_slug: 'nist-csf-2.0', code: 'ID.AM-01', title: 'Physical devices and systems are inventoried', description: 'Maintain an accurate, detailed, and up-to-date inventory of all technology assets', owner: 'Asset Management', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'nist-csf-2.0', code: 'PR.AC-01', title: 'Identities and credentials are issued, managed, verified, revoked', description: 'Manage user identities and credentials for the enterprise', owner: 'Identity Team', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'nist-csf-2.0', code: 'DE.CM-01', title: 'Networks and network services are monitored', description: 'Monitor network traffic to detect potential cybersecurity events', owner: 'SOC Team', review_cadence_days: 90, status: 'planned' },
+        
+        // ISO 27019 Controls  
+        { framework_slug: 'iso-27019', code: 'A.5.1.1', title: 'Information security policies', description: 'A set of policies for information security shall be defined', owner: 'Policy Team', review_cadence_days: 365, status: 'planned' },
+        { framework_slug: 'iso-27019', code: 'A.8.1.1', title: 'Inventory of assets', description: 'Assets associated with information and information processing facilities shall be identified', owner: 'Asset Management', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'iso-27019', code: 'A.9.1.1', title: 'Access control policy', description: 'An access control policy shall be established and reviewed', owner: 'Access Control', review_cadence_days: 180, status: 'planned' },
+        
+        // IMO/ISM Cyber Controls
+        { framework_slug: 'imo-ism-cyber', code: 'CRM-1', title: 'Cyber Risk Management Policy', description: 'Integrate cyber risk management into existing ISM processes', owner: 'Marine Operations', review_cadence_days: 365, status: 'planned' },
+        { framework_slug: 'imo-ism-cyber', code: 'CRM-2', title: 'Crew Training and Awareness', description: 'Provide cyber security awareness training to all crew members', owner: 'Training Department', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'imo-ism-cyber', code: 'CRM-3', title: 'Cyber Security Drills', description: 'Conduct regular cyber security drills and exercises', owner: 'Emergency Response', review_cadence_days: 90, status: 'planned' },
+        
+        // ISO/IEC 27001 Controls
+        { framework_slug: 'iso-27001', code: 'A.5.1', title: 'Information security policies', description: 'Information security policy and topic-specific policies shall be defined', owner: 'Policy Team', review_cadence_days: 365, status: 'planned' },
+        { framework_slug: 'iso-27001', code: 'A.8.1', title: 'Inventory of assets', description: 'Assets associated with information and information processing facilities shall be identified', owner: 'Asset Management', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'iso-27001', code: 'A.9.1', title: 'Business requirements of access control', description: 'Access control policy shall be established, documented and reviewed', owner: 'Access Control', review_cadence_days: 180, status: 'planned' },
+        
+        // NIST SP 800-82 Controls
+        { framework_slug: 'nist-800-82', code: '3.2.1', title: 'Account Management', description: 'Manage information system accounts, group memberships, privileges, workflow, notifications, deactivations, and authorizations', owner: 'Identity Team', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'nist-800-82', code: '3.7.2', title: 'System and Information Integrity Policy and Procedures', description: 'Develop, document, and disseminate system and information integrity policy and procedures', owner: 'IT Operations', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'nist-800-82', code: '5.2.3', title: 'Network Segmentation', description: 'Implement network segmentation for ICS networks based on the criticality and trust levels', owner: 'Network Team', review_cadence_days: 90, status: 'planned' }
+      ];
+
+      let inserted = 0, updated = 0, skipped = 0;
+      const errors: string[] = [];
+
+      for (const controlData of demoControls) {
+        try {
+          const frameworkId = frameworkMap.get(controlData.framework_slug);
+          if (!frameworkId) {
+            errors.push(`Framework '${controlData.framework_slug}' not found`);
+            skipped++;
+            continue;
+          }
+
+          // Check if control exists
+          const existingControls = await db.select().from(schema.controls)
+            .where(and(
+              eq(schema.controls.framework_id, frameworkId),
+              eq(schema.controls.code, controlData.code)
+            ));
+
+          const control = {
+            framework_id: frameworkId,
+            code: controlData.code,
+            title: controlData.title,
+            description: controlData.description,
+            owner: controlData.owner,
+            review_cadence_days: controlData.review_cadence_days,
+            status: controlData.status
+          };
+
+          if (existingControls.length > 0) {
+            // Update existing control
+            await db.update(schema.controls)
+              .set(control)
+              .where(eq(schema.controls.id, existingControls[0].id));
+            updated++;
+          } else {
+            // Insert new control
+            await db.insert(schema.controls).values(control);
+            inserted++;
+          }
+        } catch (e) {
+          errors.push(`Control ${controlData.code}: ${e instanceof Error ? e.message : 'Unknown error'}`);
+          skipped++;
+        }
+      }
+
+      res.json({ 
+        message: `Seeded demo controls: ${inserted} inserted, ${updated} updated, ${skipped} skipped`,
+        inserted, 
+        updated, 
+        skipped, 
+        errors 
+      });
+    } catch (error) {
+      console.error('Demo seed error:', error);
+      res.status(500).json({ error: "Failed to seed demo controls" });
+    }
+  });
+
+  // Framework summary aggregated endpoint (no auth in dev mode)
+  app.get("/api/frameworks/summary", isDev ? [] : [authenticateToken], async (req: AuthenticatedRequest, res) => {
+    try {
+      const frameworks = await db.select().from(schema.frameworks).orderBy(schema.frameworks.created_at);
+      const summary = {
+        total_frameworks: frameworks.length,
+        frameworks: frameworks.map(f => ({
+          slug: f.slug,
+          name: f.name,
+          code: f.code,
+          description: f.description,
+          version: f.version
+        }))
+      };
+      res.json(summary);
+    } catch (error) {
+      console.error('Failed to get frameworks summary:', error);
+      res.status(500).json({ error: "Failed to get frameworks summary" });
     }
   });
 

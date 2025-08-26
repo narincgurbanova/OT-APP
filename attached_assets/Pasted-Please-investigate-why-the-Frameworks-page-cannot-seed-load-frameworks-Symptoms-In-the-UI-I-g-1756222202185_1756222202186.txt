@@ -1,0 +1,47 @@
+Please investigate why the Frameworks page cannot seed/load frameworks.
+
+Symptoms
+- In the UI I get a red toast: “Seed failed / Failed to seed demo controls”.
+- Hitting the API from shell:
+
+  APP_URL="https://${REPLIT_DEV_DOMAIN}"
+  curl -i "$APP_URL/api/frameworks"                    # ➜ 401 Unauthorized
+  curl -i -X POST "$APP_URL/api/frameworks/seed"       # ➜ 401 Unauthorized
+  curl -i -X POST "$APP_URL/api/frameworks/demo-controls"  # ➜ 200 but returns HTML (Vite), not JSON
+
+Observations
+- 401 suggests an auth middleware is blocking these endpoints.
+- The HTML response indicates the request is falling through to the frontend index (i.e., the API route isn’t mounted or is after the SPA fallback).
+
+What I want you to do
+1) Explain the root cause for both:
+   a) Why are the endpoints returning 401?
+   b) Why is /api/frameworks/demo-controls returning HTML instead of JSON?
+
+2) Fix it so that (dev mode) these work without a token:
+   - GET /api/frameworks
+   - POST /api/frameworks/seed
+   - POST /api/frameworks/demo-controls
+   - (optional) GET /api/frameworks/summary
+
+   Notes/constraints:
+   - Keep existing security headers (Helmet/CSP/HSTS) as-is.
+   - Make the seed/demo operations idempotent (safe to click multiple times).
+   - Mount API routes before any static/spa fallback so they don’t return index.html.
+
+3) After your changes, please run these verifications and paste the outputs:
+
+   APP_URL="https://${REPLIT_DEV_DOMAIN}"
+
+   echo "List frameworks"; curl -s "$APP_URL/api/frameworks" | jq '[.[] | {key,name}]'
+   echo "Seed frameworks"; curl -i -X POST "$APP_URL/api/frameworks/seed"
+   echo "Load demo controls"; curl -i -X POST "$APP_URL/api/frameworks/demo-controls"
+   echo "Summary"; curl -s "$APP_URL/api/frameworks/summary" | jq .
+
+4) In the UI, confirm the Frameworks & Controls page shows all cards and the buttons work.
+
+Please respond with:
+- A brief root-cause analysis (auth + routing/fallback or whatever you find),
+- The minimal changes you made (files and diffs),
+- The command outputs from the verification,
+- A quick screenshot if possible.
