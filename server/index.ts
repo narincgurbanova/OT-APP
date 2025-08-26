@@ -116,6 +116,15 @@ app.use((req, res, next) => {
 (async () => {
   const server = await registerRoutes(app);
 
+  // Initialize automation scheduler
+  try {
+    const { scheduler } = await import("./scheduler");
+    await scheduler.initialize();
+    console.log("✅ Automation scheduler started successfully");
+  } catch (error) {
+    console.error("❌ Failed to start automation scheduler:", error);
+  }
+
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
     const message = err.message || "Internal Server Error";

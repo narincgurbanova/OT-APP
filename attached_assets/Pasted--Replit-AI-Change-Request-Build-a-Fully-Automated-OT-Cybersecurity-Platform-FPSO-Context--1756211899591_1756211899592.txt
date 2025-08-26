@@ -1,0 +1,363 @@
+# Replit AI Change Request — Build a Fully‑Automated OT Cybersecurity Platform (FPSO)
+
+**Context:** Existing Node/Express/TypeScript + Postgres app (uses `postgres` client, `bcrypt`, `dotenv`, `multer`). We need to transform it into a **fully automated OT cybersecurity platform** covering/ surpassing capabilities of Dragos, Nozomi, Claroty, Industrial Defender, Honeywell, Fortinet/Cisco, plus **marine** overlays (IMO/ISM/IACS). Environment: **one FPSO + one offshore platform (Malabo, EG)** with DMZ, Darktrace NDR, Honeywell SMX, ASA firewalls, PI historian.
+
+---
+
+## 0) Pre‑flight
+
+1. Ensure Node 18+, TypeScript, and `tsconfig` strict mode.
+2. Add packages:
+
+   * Core: `zod`, `helmet`, `express-rate-limit`, `cors`, `morgan`, `uuid`, `jsonwebtoken`, `bcrypt`, `multer`, `node-cron`, `dayjs`, `crypto-js` (or use Node `crypto`), `nodemailer`.
+   * DB/Types: `postgres`, `drizzle-orm` (optional) **or** keep raw SQL. Use `pgtyped` if preferred.
+3. Create `env.example` including: `DATABASE_URL`, `JWT_SECRET`, `APP_BASE_URL`, `EVIDENCE_DIR=./data/evidence`, `SMTP_*`, `DARKTRACE_BASE_URL`, `DARKTRACE_API_KEY`, `SMX_*`, `PI_*`.
+4. Enforce **ESLint + Prettier**. Add `npm run lint` and `npm run format`.
+
+---
+
+## 1) Fix Auth & Seed (Known Issues)
+
+* **Seed** must *upsert* on `(username,email)` and **hash** with `bcrypt`.
+* **Login** must accept **username or email (case‑insensitive)**.
+* Add `roles` & `users_roles` for future RBAC. Default admin: `admin@local` / `Admin!123`.
+
+**Actions:**
+
+* Replace `server/seed.ts` with idempotent upsert (no duplicate key errors).
+* Update `POST /api/auth/login` to accept `{ login: string, password: string }`, where `login` can be username or email.
+* Add `/api/auth/me` to return user & role.
+
+---
+
+## 2) Database Schema (Migrations)
+
+Create SQL migrations under `server/migrations/*.sql`. Minimal v1 tables below (extendable).
+
+```sql
+-- 001_init_core.sql
+CREATE TABLE IF NOT EXISTS users (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  username TEXT UNIQUE NOT NULL,
+  email TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  mfa_enabled BOOLEAN DEFAULT FALSE,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS roles (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT UNIQUE NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS users_roles (
+  user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+  role_id UUID REFERENCES roles(id) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, role_id)
+);
+
+CREATE TABLE IF NOT EXISTS suppliers (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL,
+  contact_email TEXT,
+  contact_phone TEXT,
+  assessment_status TEXT DEFAULT 'pending',
+  sla_score NUMERIC,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 002_assets_risk.sql
+CREATE TABLE IF NOT EXISTS assets (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL,
+  type TEXT NOT NULL,               -- PLC, HMI, Switch, Server, EWS, etc.
+  vendor TEXT, model TEXT, serial TEXT,
+  ip INET, zone TEXT, site TEXT,    -- FPSO, Platform, DMZ, etc.
+  criticality TEXT,                 -- Low/Med/High/Critical
+  status TEXT DEFAULT 'operational',
+  eol_date DATE,
+  owner TEXT,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS risks (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  asset_id UUID REFERENCES assets(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  description TEXT,
+  likelihood INT, impact INT,
+  score INT,                         -- precomputed (likelihood*impact + modifiers)
+  treatment TEXT, owner TEXT, status TEXT DEFAULT 'open',
+  due_date DATE,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 003_vuln_patch.sql
+CREATE TABLE IF NOT EXISTS vulnerabilities (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  asset_id UUID REFERENCES assets(id) ON DELETE CASCADE,
+  cve TEXT, cvss NUMERIC, severity TEXT,
+  description TEXT,
+  source TEXT,                       -- Dragos, Nozomi, NVD, etc.
+  detected_at TIMESTAMPTZ DEFAULT now(),
+  status TEXT DEFAULT 'open',
+  due_date DATE
+);
+
+CREATE TABLE IF NOT EXISTS patches (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  asset_id UUID REFERENCES assets(id) ON DELETE CASCADE,
+  vendor TEXT, product TEXT,
+  advisory_id TEXT, version_from TEXT, version_to TEXT,
+  planned_window TIMESTAMPTZ, status TEXT DEFAULT 'planned',
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 004_incident_soar.sql
+CREATE TABLE IF NOT EXISTS incidents (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  title TEXT NOT NULL,
+  severity TEXT, status TEXT DEFAULT 'open',
+  detected_at TIMESTAMPTZ DEFAULT now(),
+  closed_at TIMESTAMPTZ,
+  summary TEXT, details JSONB,
+  mitre_ics JSONB
+);
+
+-- 005_evidence_audit.sql
+CREATE TABLE IF NOT EXISTS evidence (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  kind TEXT NOT NULL,               -- file, pcap, screenshot, config, report
+  path TEXT NOT NULL,               -- filesystem or S3 path
+  sha256 TEXT NOT NULL,
+  size_bytes BIGINT,
+  source TEXT,                      -- system that produced it
+  collected_at TIMESTAMPTZ DEFAULT now(),
+  meta JSONB
+);
+
+CREATE TABLE IF NOT EXISTS audit_seals (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  evidence_id UUID REFERENCES evidence(id) ON DELETE CASCADE,
+  prev_hash TEXT, curr_hash TEXT NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT now()
+);
+
+-- 006_configs_certificates.sql
+CREATE TABLE IF NOT EXISTS device_configs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  asset_id UUID REFERENCES assets(id) ON DELETE CASCADE,
+  config_text TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  collected_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS certificates (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  cn TEXT, location TEXT, expires_at TIMESTAMPTZ,
+  status TEXT DEFAULT 'valid'
+);
+
+-- 007_access_remote.sql
+CREATE TABLE IF NOT EXISTS remote_sessions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  supplier_id UUID REFERENCES suppliers(id) ON DELETE SET NULL,
+  started_at TIMESTAMPTZ DEFAULT now(),
+  ended_at TIMESTAMPTZ,
+  summary TEXT,
+  recording_url TEXT
+);
+
+-- 008_controls_frameworks.sql
+CREATE TABLE IF NOT EXISTS controls (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  framework TEXT NOT NULL,          -- IEC62443, NISTCSF, IMO, IACS
+  control_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT
+);
+
+CREATE TABLE IF NOT EXISTS control_evidence (
+  control_id UUID REFERENCES controls(id) ON DELETE CASCADE,
+  evidence_id UUID REFERENCES evidence(id) ON DELETE CASCADE,
+  PRIMARY KEY (control_id, evidence_id)
+);
+
+-- 009_reports_jobs.sql
+CREATE TABLE IF NOT EXISTS jobs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  type TEXT NOT NULL,               -- 'health-check', 'backup-verify', 'access-review', etc.
+  payload JSONB,
+  status TEXT DEFAULT 'idle',
+  last_run TIMESTAMPTZ,
+  next_run TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS reports (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL,
+  schedule TEXT,                    -- cron string
+  last_generated TIMESTAMPTZ,
+  url TEXT
+);
+```
+
+> If `gen_random_uuid()` isn’t available, enable `pgcrypto` or switch to `uuid_generate_v4()` (`uuid-ossp`).
+
+---
+
+## 3) Evidence Vault (WORM + Seal Chain)
+
+* Store files under `EVIDENCE_DIR` (default `./data/evidence`).
+* On upload, compute `sha256`, insert `evidence` row.
+* Create **hash chain** in `audit_seals`: `curr_hash = sha256(prev.curr_hash + evidence.sha256 + timestamp)`.
+* Expose `/api/evidence/upload` (multipart), `/api/evidence/:id`, `/api/evidence/:id/seal` (auto created on upload).
+
+---
+
+## 4) API Surface (v1)
+
+Create route modules under `server/routes/*`. All endpoints require JWT except `/auth/login`.
+
+* `POST /api/auth/login` → {token}
+* `GET /api/auth/me` → user, roles
+* `GET/POST/PUT/DELETE /api/assets`
+* `GET/POST/PUT/DELETE /api/risks`
+* `GET/POST/PUT/DELETE /api/vulns`
+* `GET/POST/PUT/DELETE /api/patches`
+* `GET/POST/PUT/DELETE /api/incidents`
+* `POST /api/evidence/upload` (multer), `GET /api/evidence/:id`
+* `GET /api/configs/diff/:assetId` (latest vs previous hash), `POST /api/configs` (store collected config)
+* `GET /api/certificates/expiring?days=30`
+* `GET /api/scorecard` → computed KPIs (see §8)
+* `POST /api/remote-sessions` (start/stop logs)
+* `GET /api/controls/map?framework=IEC62443` (list + linked evidence)
+* `POST /api/reports/run` (generate now)
+
+Add **input validation** with `zod`. Add **audit logging** middleware (user, action, params).
+
+---
+
+## 5) Automation & Schedulers
+
+Use `node-cron` in `server/scheduler.ts` and load from `server/index.ts`.
+
+Jobs to implement:
+
+1. **Daily Health Check (02:00)** → ping integrations, count sensors, write evidence JSON & seal.
+2. **Backup Verification (03:00)** → simulate restore check (placeholder), store result evidence.
+3. **Access Review (Monthly 1st 09:00)** → compile active users/roles, email owners, create `report`.
+4. **Cert Expiry Watch (Daily)** → mark expiring certs and email alert.
+5. **Config Drift (Hourly)** → compare latest `device_configs` vs previous by `sha256`; create incident if drift.
+6. **Threat Advisory Ingestion (Hourly)** → pull NVD/ICS‑CERT (placeholder), update `vulnerabilities`.
+7. **Patch Window Suggestion (Weekly)** → correlate PMS windows (placeholder table later) with open patches.
+
+All jobs must **emit evidence** (JSON report saved + `audit_seals`).
+
+---
+
+## 6) Integrations (Stubs with Config)
+
+Create service stubs under `server/integrations/*` with env‑driven toggles.
+
+* **Darktrace**: `/integrations/darktrace.ts` – functions: `pullEvents(since)`, `assetsFromModels()`. Store results as evidence JSON.
+* **Honeywell SMX**: `smx.ts` – `pullScanLogs(since)`.
+* **Firewalls (ASA)**: `firewalls.ts` – `pullConfig()`, `validateACLs()` → save configs to `device_configs`.
+* **PI Historian**: `pi.ts` – placeholder to record dataflow health.
+* **SIEM/SOC**: `siem.ts` – send notable incidents.
+* **ERP/PMS**: `erp.ts` – read upcoming maintenance windows for patch planner.
+
+Each integration should catch errors, write a health evidence entry.
+
+---
+
+## 7) Security Hardening
+
+* Add `helmet`, CORS config, rate limiter for `/auth`.
+* JWT middleware with role checks (`admin`, `user`, `auditor`, `vendor`).
+* Centralized error handler returns `{ error, details? }`.
+* Input validation with `zod` on all mutating endpoints.
+
+---
+
+## 8) KPIs / Scorecard (for `/api/scorecard`)
+
+Compute and return:
+
+* `patch_compliance_pct` → closed patches / total applicable
+* `vuln_mttr_days`, `incident_mttr_days`
+* `config_drift_30d` → number of drift events last 30 days
+* `backup_success_rate_30d`
+* `certs_expiring_30d`
+* `supplier_sla_avg`
+* `remote_sessions_30d`
+* `evidence_integrity_ok` (chain continuity check)
+
+---
+
+## 9) UI Endpoints (if SPA exists)
+
+Keep server‑rendered JSON but ensure CORS for a future React UI. For now, add HTML status page at `/health` summarizing:
+
+* DB connectivity, scheduler on/off, last evidence seal.
+
+---
+
+## 10) Example Requests (for manual QA)
+
+```bash
+# Login
+curl -s -X POST http://localhost:5000/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"login":"admin@local","password":"Admin!123"}' | jq .
+
+# Create asset
+curl -s -X POST http://localhost:5000/api/assets \
+  -H 'Authorization: Bearer TOKEN' -H 'Content-Type: application/json' \
+  -d '{"name":"SIS-PLC-1","type":"PLC","vendor":"HIMA","ip":"192.168.10.10","zone":"SIS","site":"FPSO","criticality":"Critical"}' | jq .
+
+# Upload evidence
+curl -s -X POST http://localhost:5000/api/evidence/upload \
+  -H 'Authorization: Bearer TOKEN' -F file=@/etc/hosts | jq .
+
+# Scorecard
+curl -s -H 'Authorization: Bearer TOKEN' http://localhost:5000/api/scorecard | jq .
+```
+
+---
+
+## 11) Documentation
+
+* Update `README.md` with env, migrations, run steps, API list.
+* Add `docs/controls-mapping.md` with placeholders for IEC 62443 / NIST CSF / IMO mappings.
+
+---
+
+## 12) Acceptance Criteria
+
+* Idempotent seed; admin can login with email or username.
+* Evidence uploads compute sha256 and update **audit seal chain** with no gaps.
+* Schedulers generate evidence files daily; `/api/scorecard` reflects job outputs.
+* CRUD works for assets, risks, vulns, patches, incidents.
+* Config drift job generates incident when latest config hash != previous.
+* Cert expiry endpoint lists certs expiring in next 30 days.
+* All mutating endpoints validated and authenticated.
+* Lint passes; CI `npm test` placeholder returns 0.
+
+---
+
+## 13) Stretch (Phase 2, optional now)
+
+* Add **SOAR actions**: block IP on ASA via API; trigger SMX scan; send to SIEM.
+* Digital Twin sandbox for patch verification (mock runner).
+* Live topology auto‑layout (`topology_nodes`, `topology_edges`).
+* Marine module tables: `ism_drills`, `imo_audits`, `class_notations` with evidence links.
+
+---
+
+**Please implement all items above with clean, documented TypeScript code.** Keep changes incremental and runnable in Replit. Where external systems are referenced, create **mock providers** that write evidence JSON so the platform runs fully **offline** for demo/testing.

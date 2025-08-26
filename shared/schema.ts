@@ -23,9 +23,41 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   password_hash: text("password_hash").notNull(),
   role: text("role").notNull().default("viewer"), // viewer, analyst, engineer, admin
+  mfa_enabled: boolean("mfa_enabled").notNull().default(false),
   active: boolean("active").notNull().default(true),
   created_at: timestamp("created_at").notNull().default(sql`now()`),
+  updated_at: timestamp("updated_at").notNull().default(sql`now()`),
   last_login: timestamp("last_login")
+});
+
+// Roles for RBAC
+export const roles = pgTable("roles", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull().unique(),
+  description: text("description"),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Users to Roles mapping
+export const users_roles = pgTable("users_roles", {
+  user_id: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  role_id: varchar("role_id").notNull().references(() => roles.id, { onDelete: "cascade" }),
+  assigned_at: timestamp("assigned_at").notNull().default(sql`now()`)
+}, (table) => ({
+  pk: unique().on(table.user_id, table.role_id)
+}));
+
+// Suppliers for supply chain security
+export const suppliers = pgTable("suppliers", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  contact_email: text("contact_email"),
+  contact_phone: text("contact_phone"),
+  assessment_status: text("assessment_status").notNull().default("pending"), // pending, approved, rejected, expired
+  sla_score: real("sla_score"),
+  last_assessment: timestamp("last_assessment"),
+  next_assessment: timestamp("next_assessment"),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
 });
 
 // Sites
@@ -78,6 +110,19 @@ export const assets = pgTable("assets", {
 }, (table) => ({
   siteZoneIdx: index("assets_site_zone_idx").on(table.site_id, table.zone_id),
 }));
+
+// Evidence (WORM storage with hash chain)
+export const evidence = pgTable("evidence", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  kind: text("kind").notNull(), // file, pcap, screenshot, config, report, log
+  path: text("path").notNull(), // filesystem path
+  sha256: text("sha256").notNull(),
+  size_bytes: integer("size_bytes").notNull(),
+  source: text("source").notNull(), // system that produced it
+  collected_at: timestamp("collected_at").notNull().default(sql`now()`),
+  meta: json("meta").notNull().default("{}"),
+  sealed: boolean("sealed").notNull().default(false)
+});
 
 // Inventory Snapshots
 export const inventory_snapshots = pgTable("inventory_snapshots", {
@@ -205,6 +250,75 @@ export const vulnerabilities = pgTable("vulnerabilities", {
   assetSeverityIdx: index("vulnerabilities_asset_severity_idx").on(table.asset_id, table.severity.desc()),
 }));
 
+// Patches (requested in requirements)
+export const patches = pgTable("patches", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  asset_id: varchar("asset_id").notNull().references(() => assets.id, { onDelete: "cascade" }),
+  vendor: text("vendor"),
+  product: text("product"),
+  advisory_id: text("advisory_id"),
+  version_from: text("version_from"),
+  version_to: text("version_to"),
+  planned_window: timestamp("planned_window"),
+  status: text("status").notNull().default("planned"), // planned, testing, deployed, failed
+  notes: text("notes"),
+  created_at: timestamp("created_at").notNull().default(sql`now()`),
+  updated_at: timestamp("updated_at").notNull().default(sql`now()`)
+});
+
+// Device Configs (for configuration drift detection)
+export const device_configs = pgTable("device_configs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  asset_id: varchar("asset_id").notNull().references(() => assets.id, { onDelete: "cascade" }),
+  config_text: text("config_text").notNull(),
+  sha256: text("sha256").notNull(),
+  collected_at: timestamp("collected_at").notNull().default(sql`now()`),
+  source: text("source").notNull().default("manual"), // manual, automated, backup
+  notes: text("notes")
+});
+
+// Certificates (for certificate expiry monitoring)
+export const certificates = pgTable("certificates", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  cn: text("cn").notNull(), // Common Name
+  location: text("location"), // asset, server, or location description
+  asset_id: varchar("asset_id").references(() => assets.id),
+  issuer: text("issuer"),
+  serial_number: text("serial_number"),
+  expires_at: timestamp("expires_at").notNull(),
+  status: text("status").notNull().default("valid"), // valid, expired, revoked, expiring
+  certificate_type: text("certificate_type").notNull().default("ssl"), // ssl, code_signing, email, etc.
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Jobs (for scheduled automation)
+export const jobs = pgTable("jobs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  type: text("type").notNull(), // health-check, backup-verify, access-review, etc.
+  name: text("name").notNull(),
+  payload: json("payload").notNull().default("{}"),
+  status: text("status").notNull().default("idle"), // idle, running, success, failed
+  last_run: timestamp("last_run"),
+  next_run: timestamp("next_run"),
+  run_count: integer("run_count").notNull().default(0),
+  error_message: text("error_message"),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
+// Reports (for automated reporting)
+export const reports = pgTable("reports", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  type: text("type").notNull(), // executive, compliance, operational, audit
+  schedule: text("schedule"), // cron string for automation
+  last_generated: timestamp("last_generated"),
+  file_path: text("file_path"),
+  url: text("url"),
+  parameters: json("parameters").notNull().default("{}"),
+  created_by: varchar("created_by").notNull().references(() => users.id),
+  created_at: timestamp("created_at").notNull().default(sql`now()`)
+});
+
 export const patch_campaigns = pgTable("patch_campaigns", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   site_id: varchar("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
@@ -328,27 +442,6 @@ export const contact_assignments = pgTable("contact_assignments", {
   created_at: timestamp("created_at").notNull().default(sql`now()`)
 });
 
-export const suppliers = pgTable("suppliers", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  name: text("name").notNull(),
-  organization_id: varchar("organization_id").references(() => organizations.id),
-  contact_person: text("contact_person"),
-  email: text("email"),
-  phone: text("phone"),
-  status: text("status").notNull().default("Active"), // Active, Inactive, Suspended, Approved
-  nda_expiry: timestamp("nda_expiry"),
-  sla_expiry: timestamp("sla_expiry"),
-  tags: json("tags").notNull().default("[]"), // ["Wonderware/AVEVA", "DeltaV", "Turbine Controls"]
-  sl_capability: text("sl_capability").notNull().default("SL-1"), // SL-1, SL-2, SL-3, SL-4
-  certification_62443: boolean("certification_62443").notNull().default(false),
-  risk_tier: text("risk_tier").notNull().default("tier_3"), // tier_1, tier_2, tier_3
-  contract_start: timestamp("contract_start"),
-  contract_end: timestamp("contract_end"),
-  assessment_date: timestamp("assessment_date"),
-  created_at: timestamp("created_at").notNull().default(sql`now()`)
-}, (table) => ({
-  unique_name: unique("suppliers_name_unique").on(table.name)
-}));
 
 // KPI Snapshots (for historical tracking)
 export const kpi_snapshots = pgTable("kpi_snapshots", {
@@ -622,19 +715,6 @@ export const pms_runs = pgTable("pms_runs", {
   hash_chain: text("hash_chain") // For audit integrity
 });
 
-// Config and Firmware Integrity
-export const device_configs = pgTable("device_configs", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  asset_id: varchar("asset_id").notNull().references(() => assets.id, { onDelete: "cascade" }),
-  version: text("version").notNull(),
-  sha256: text("sha256").notNull(),
-  taken_at: timestamp("taken_at").notNull().default(sql`now()`),
-  blob_path: text("blob_path"), // Path to stored config file
-  config_type: text("config_type").notNull().default("running"), // running, startup, backup
-  uploader: text("uploader").notNull(),
-  is_baseline: boolean("is_baseline").notNull().default(false)
-});
-
 export const firmware_hashes = pgTable("firmware_hashes", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   asset_id: varchar("asset_id").notNull().references(() => assets.id, { onDelete: "cascade" }),
@@ -643,24 +723,6 @@ export const firmware_hashes = pgTable("firmware_hashes", {
   verified_at: timestamp("verified_at").notNull().default(sql`now()`),
   verification_method: text("verification_method").notNull(), // manual, automated, vendor
   is_official: boolean("is_official").notNull().default(false) // Vendor-verified hash
-});
-
-// Certificates Management
-export const certificates = pgTable("certificates", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  site_id: varchar("site_id").references(() => sites.id, { onDelete: "cascade" }),
-  common_name: text("common_name").notNull(),
-  subject_alt_names: json("subject_alt_names").notNull().default("[]"), // Array of SANs
-  issuer: text("issuer").notNull(),
-  serial_number: text("serial_number"),
-  not_before: timestamp("not_before").notNull(),
-  not_after: timestamp("not_after").notNull(),
-  sha256_fingerprint: text("sha256_fingerprint").notNull(),
-  location: text("location"), // Where the cert is deployed
-  cert_type: text("cert_type").notNull().default("tls"), // tls, code_signing, client_auth
-  pem_data: text("pem_data"),
-  imported_by: text("imported_by").notNull(),
-  created_at: timestamp("created_at").notNull().default(sql`now()`)
 });
 
 // Remote Access Sessions

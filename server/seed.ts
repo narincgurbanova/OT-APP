@@ -1,6 +1,8 @@
-import { storage } from "./storage";
+import { storage, db } from "./storage";
 import { hashPassword } from "./auth";
 import { policyEngine } from "./policy-engine";
+import * as schema from "../shared/schema";
+import { eq, or } from "drizzle-orm";
 
 export async function seedDatabase() {
   console.log("🌱 Starting database seeding...");
@@ -42,15 +44,28 @@ export async function seedDatabase() {
 
     for (const userData of users) {
       const hashedPassword = await hashPassword(userData.password);
-      await storage.createUser({
-        username: userData.username,
-        name: userData.name,
-        email: userData.email,
-        password_hash: hashedPassword,
-        role: userData.role,
-        active: true
-      });
-      console.log(`✓ Created user: ${userData.username}`);
+      
+      // Upsert user to make seed idempotent
+      const existingUser = await db.select().from(schema.users)
+        .where(or(
+          eq(schema.users.username, userData.username.toLowerCase()),
+          eq(schema.users.email, userData.email.toLowerCase())
+        ))
+        .limit(1);
+      
+      if (existingUser.length === 0) {
+        await storage.createUser({
+          username: userData.username.toLowerCase(),
+          name: userData.name,
+          email: userData.email.toLowerCase(),
+          password_hash: hashedPassword,
+          role: userData.role,
+          active: true
+        });
+        console.log(`✓ Created user: ${userData.username}`);
+      } else {
+        console.log(`✓ User already exists: ${userData.username}`);
+      }
     }
 
     // 2. Create sites
