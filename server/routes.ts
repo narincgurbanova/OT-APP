@@ -64,10 +64,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       // Try to find user by email first, then username (case-insensitive)
       let user = null;
-      try {
-        user = await storage.getUserByEmail(loginField.toLowerCase());
-      } catch (e) {
-        // If not found by email, try username
+      
+      // Try email lookup first
+      user = await storage.getUserByEmail(loginField.toLowerCase());
+      
+      // If not found by email, try username
+      if (!user) {
         user = await storage.getUserByUsername(loginField.toLowerCase());
       }
       
@@ -75,7 +77,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(401).json({ error: "Invalid credentials" });
       }
 
+      const { verifyPassword, generateToken } = await import("./auth");
       const isValidPassword = await verifyPassword(password, user.password_hash);
+      
       if (!isValidPassword) {
         return res.status(401).json({ error: "Invalid credentials" });
       }
@@ -96,6 +100,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       });
     } catch (error) {
+      console.error("Login error:", error);
       res.status(500).json({ error: "Login failed" });
     }
   });
