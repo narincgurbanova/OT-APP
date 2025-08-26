@@ -14,6 +14,7 @@ import fs from "fs/promises";
 import path from "path";
 import { handleMetrics } from "./metrics";
 import * as schema from "../shared/schema";
+import type { User } from "../shared/schema";
 import { eq, sql, and, isNull, ilike, or, desc, like } from "drizzle-orm";
 
 // Configure multer for file uploads

@@ -4,7 +4,7 @@ import { Request, Response, NextFunction } from 'express';
 import passport from 'passport';
 import { OIDCStrategy } from 'passport-azure-ad';
 import { storage } from './storage';
-import type { User } from '@shared/schema';
+import type { User } from '../shared/schema';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-this-in-production';
 const JWT_EXPIRES_IN = '24h';
