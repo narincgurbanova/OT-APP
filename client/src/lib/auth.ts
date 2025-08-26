@@ -34,7 +34,10 @@ class AuthService {
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(credentials),
+      body: JSON.stringify({
+        login: credentials.email, // Backend expects 'login' field that can be email or username
+        password: credentials.password
+      }),
     });
 
     if (!response.ok) {

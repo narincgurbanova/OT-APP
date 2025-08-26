@@ -3,7 +3,8 @@ import { createServer, type Server } from "http";
 import express from "express";
 import multer from "multer";
 import { storage, db } from "./storage";
-import { authenticateToken, requireRole, auditLog, generateToken, verifyPassword, hashPassword } from "./auth";
+import { authenticateToken, requireRole, auditLog, generateToken, verifyPassword, hashPassword, configureMicrosoftAuth, passport } from "./auth";
+import session from "express-session";
 import { reportGenerator } from "./reports";
 import { policyEngine } from "./policy-engine";
 import type { AuthenticatedRequest } from "./auth";
@@ -45,6 +46,25 @@ const uploadCSV = multer({
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  
+  // Configure session middleware for OAuth
+  app.use(session({
+    secret: process.env.SESSION_SECRET || 'fallback-session-secret-change-in-production',
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      secure: process.env.NODE_ENV === 'production',
+      httpOnly: true,
+      maxAge: 24 * 60 * 60 * 1000 // 24 hours
+    }
+  }));
+
+  // Initialize Passport middleware
+  app.use(passport.initialize());
+  app.use(passport.session());
+  
+  // Configure Microsoft OAuth strategy (if credentials available)
+  const microsoftAuthEnabled = configureMicrosoftAuth();
   
   app.get("/api/health", (_req, res) => {
     console.log("[health] /api/health hit");
@@ -120,6 +140,52 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/logout", authenticateToken, async (req, res) => {
     res.clearCookie("auth-token");
     res.json({ success: true });
+  });
+
+  // Microsoft OAuth Routes
+  app.get("/api/auth/microsoft", 
+    passport.authenticate('microsoft', { 
+      prompt: 'select_account',
+      failureRedirect: '/login?error=oauth_failed'
+    })
+  );
+
+  app.get("/api/auth/microsoft/callback",
+    passport.authenticate('microsoft', { 
+      failureRedirect: '/login?error=oauth_failed' 
+    }),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        if (!req.user) {
+          return res.redirect('/login?error=oauth_no_user');
+        }
+
+        // Generate JWT token for the authenticated user
+        const token = generateToken(req.user);
+        
+        // Redirect to frontend with token in URL fragment (more secure than query params)
+        res.redirect(`/login?token=${token}&success=microsoft_login`);
+      } catch (error) {
+        console.error('OAuth callback error:', error);
+        res.redirect('/login?error=oauth_callback_failed');
+      }
+    }
+  );
+
+  // Get Microsoft OAuth status
+  app.get("/api/auth/microsoft/status", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const hasConfig = !!(process.env.MICROSOFT_CLIENT_ID && process.env.MICROSOFT_CLIENT_SECRET);
+      const userHasMicrosoft = !!(req.user?.microsoft_id);
+      
+      res.json({
+        configured: hasConfig,
+        user_linked: userHasMicrosoft,
+        tenant_id: process.env.MICROSOFT_TENANT_ID || 'common'
+      });
+    } catch (error) {
+      res.status(500).json({ error: "Failed to get Microsoft auth status" });
+    }
   });
 
   // CSP Report endpoint (to prevent console spam)

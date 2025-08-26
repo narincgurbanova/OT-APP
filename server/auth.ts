@@ -1,11 +1,19 @@
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
 import { Request, Response, NextFunction } from 'express';
+import passport from 'passport';
+import { OIDCStrategy } from 'passport-azure-ad';
 import { storage } from './storage';
 import type { User } from '@shared/schema';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-this-in-production';
 const JWT_EXPIRES_IN = '24h';
+
+// Microsoft OAuth Configuration
+const MICROSOFT_CLIENT_ID = process.env.MICROSOFT_CLIENT_ID || '';
+const MICROSOFT_CLIENT_SECRET = process.env.MICROSOFT_CLIENT_SECRET || '';
+const MICROSOFT_TENANT_ID = process.env.MICROSOFT_TENANT_ID || 'common';
+const BASE_URL = process.env.BASE_URL || 'http://localhost:5000';
 
 export interface AuthenticatedRequest extends Request {
   user?: User;
@@ -73,6 +81,103 @@ export function requireRole(roles: string[]) {
     next();
   };
 }
+
+// Configure Microsoft OAuth Strategy
+export function configureMicrosoftAuth() {
+  // Only configure if credentials are provided
+  if (!MICROSOFT_CLIENT_ID || !MICROSOFT_CLIENT_SECRET) {
+    console.log('ℹ️ Microsoft OAuth not configured - missing MICROSOFT_CLIENT_ID or MICROSOFT_CLIENT_SECRET');
+    return false;
+  }
+
+  console.log('🔧 Configuring Microsoft OAuth with tenant:', MICROSOFT_TENANT_ID);
+  
+  const strategy = new OIDCStrategy({
+    identityMetadata: `https://login.microsoftonline.com/${MICROSOFT_TENANT_ID}/v2.0/.well-known/openid_configuration`,
+    clientID: MICROSOFT_CLIENT_ID,
+    clientSecret: MICROSOFT_CLIENT_SECRET,
+    responseType: 'code',
+    responseMode: 'query',
+    redirectUrl: `${BASE_URL}/api/auth/microsoft/callback`,
+    allowHttpForRedirectUrl: process.env.NODE_ENV === 'development',
+    passReqToCallback: true,
+    scope: ['profile', 'email', 'openid'],
+    loggingLevel: 'error',
+    nonceLifetime: null,
+    nonceMaxAmount: 5,
+    useCookieInsteadOfSession: false,
+    cookieEncryptionKeys: [
+      { 'key': '12345678901234567890123456789012', 'iv': '123456789012' }
+    ]
+  }, async (req: any, iss: string, sub: string, profile: any, jwtClaims: any, access_token: string, refresh_token: string, params: any, done: any) => {
+    try {
+      console.log('Microsoft OAuth callback received:', {
+        email: profile.upn || profile.email,
+        name: profile.displayName,
+        sub: sub
+      });
+
+      const email = profile.upn || profile.email;
+      const displayName = profile.displayName;
+      
+      if (!email) {
+        return done(new Error('No email found in Microsoft profile'), null);
+      }
+
+      // Try to find existing user by email
+      let user = await storage.getUserByEmail(email.toLowerCase());
+      
+      if (!user) {
+        // Create new user if doesn't exist
+        console.log('Creating new user from Microsoft profile:', email);
+        user = await storage.createUser({
+          username: email.split('@')[0], // Use email prefix as username
+          email: email.toLowerCase(),
+          name: displayName || email,
+          password_hash: '', // No password for OAuth users
+          role: 'viewer', // Default role for new OAuth users
+          active: true,
+          microsoft_id: sub // Store Microsoft ID for future lookups
+        });
+      } else {
+        // Update existing user with Microsoft ID if not already set
+        if (!user.microsoft_id) {
+          user = await storage.updateUser(user.id, { 
+            microsoft_id: sub,
+            last_login: new Date()
+          });
+        }
+      }
+
+      return done(null, user);
+    } catch (error) {
+      console.error('Microsoft OAuth error:', error);
+      return done(error, null);
+    }
+  });
+
+  passport.use('microsoft', strategy);
+  
+  // Serialize user for session
+  passport.serializeUser((user: any, done) => {
+    done(null, user.id);
+  });
+
+  // Deserialize user from session
+  passport.deserializeUser(async (id: string, done) => {
+    try {
+      const user = await storage.getUser(id);
+      done(null, user);
+    } catch (error) {
+      done(error, null);
+    }
+  });
+
+  console.log('✅ Microsoft OAuth strategy configured successfully');
+  return true;
+}
+
+export { passport };
 
 // Audit logging middleware
 export function auditLog(action: string) {

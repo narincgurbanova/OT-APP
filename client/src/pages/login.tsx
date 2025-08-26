@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
 import { useAuth } from "@/hooks/use-auth";
 import { Shield } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 
 export default function Login() {
   const [, setLocation] = useLocation();
@@ -15,6 +17,36 @@ export default function Login() {
     password: ""
   });
 
+  // Check if Microsoft auth is available
+  const { data: microsoftStatus } = useQuery({
+    queryKey: ['/api/auth/microsoft/status'],
+    queryFn: async () => {
+      try {
+        const response = await fetch('/api/auth/microsoft/status');
+        if (response.ok) {
+          return response.json();
+        }
+        return { configured: false };
+      } catch (error) {
+        return { configured: false };
+      }
+    },
+    retry: false
+  });
+
+  // Handle OAuth token from URL
+  useEffect(() => {
+    const urlParams = new URLSearchParams(window.location.search);
+    const token = urlParams.get('token');
+    const success = urlParams.get('success');
+    
+    if (token && success === 'microsoft_login') {
+      // Store token and redirect to dashboard
+      localStorage.setItem('auth_token', token);
+      setLocation('/dashboard');
+    }
+  }, [setLocation]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -23,6 +55,11 @@ export default function Login() {
     } catch (error) {
       // Error handling is done in the useAuth hook
     }
+  };
+
+  const handleMicrosoftLogin = () => {
+    // Redirect to Microsoft OAuth
+    window.location.href = '/api/auth/microsoft';
   };
 
   return (
@@ -39,16 +76,49 @@ export default function Login() {
             Advanced Cybersecurity Management Platform
           </p>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-6">
+          {/* Microsoft OAuth Login */}
+          {microsoftStatus?.configured && (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                onClick={handleMicrosoftLogin}
+                disabled={isLoading}
+                data-testid="button-microsoft-login"
+              >
+                <svg className="w-4 h-4 mr-2" viewBox="0 0 23 23">
+                  <path fill="#f3f3f3" d="M0 0h23v23H0z"/>
+                  <path fill="#f35325" d="M1 1h10v10H1z"/>
+                  <path fill="#81bc06" d="M12 1h10v10H12z"/>
+                  <path fill="#05a6f0" d="M1 12h10v10H1z"/>
+                  <path fill="#ffba08" d="M12 12h10v10H12z"/>
+                </svg>
+                Continue with Microsoft
+              </Button>
+              
+              <div className="relative">
+                <div className="absolute inset-0 flex items-center">
+                  <Separator className="w-full" />
+                </div>
+                <div className="relative flex justify-center text-xs uppercase">
+                  <span className="bg-background px-2 text-muted-foreground">Or continue with email</span>
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Traditional Email/Password Login */}
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <Label htmlFor="email">Email</Label>
+              <Label htmlFor="email">Email or Username</Label>
               <Input
                 id="email"
-                type="email"
+                type="text"
                 value={credentials.email}
                 onChange={(e) => setCredentials(prev => ({ ...prev, email: e.target.value }))}
-                placeholder="Enter your email"
+                placeholder="Enter your email or username"
                 required
                 disabled={isLoading}
                 data-testid="input-email"
