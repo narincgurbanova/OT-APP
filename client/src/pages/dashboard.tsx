@@ -350,7 +350,7 @@ export default function Dashboard() {
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm font-medium">Darktrace Breaches</CardTitle>
                 </CardHeader>
-                <CardContent className="text-left">
+                <CardContent>
                   <div className="text-2xl font-bold text-red-600">
                     {overview.detection?.darktrace?.crit_high_7 || 0}
                   </div>
