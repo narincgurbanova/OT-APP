@@ -703,25 +703,42 @@ export function registerRoutes(app: express.Application) {
       await db.delete(schema.frameworks);
       
       const frameworks = [
-        { code: "IEC62443", slug: "iec-62443", name: "IEC 62443", description: "Industrial automation and control systems security standard", version: "2018" },
-        { code: "NIST_CSF", slug: "nist-csf-2.0", name: "NIST Cybersecurity Framework", description: "Framework for improving critical infrastructure cybersecurity", version: "2.0" },
-        { code: "ISO27019", slug: "iso-27019", name: "ISO/IEC 27019", description: "Information security controls for the energy utility industry", version: "2017" },
-        { code: "IMO_ISM_CYBER", slug: "imo-ism-cyber", name: "IMO/ISM Cyber", description: "IMO MSC.428(98) / ISM Code cyber risk management for maritime operations", version: "2021" },
-        { code: "ISO27001", slug: "iso-27001", name: "ISO/IEC 27001", description: "Information Security Management System standard. Controls sourced from ISO/IEC 27002.", version: "2022" },
-        { code: "NIST80082", slug: "nist-800-82", name: "NIST SP 800-82", description: "Guide to Industrial Control Systems (ICS) Security.", version: "Rev 3" }
+        { code: "IEC62443", slug: "iec-62443", name: "IEC 62443", description: "IEC 62443 industrial automation and control systems security standard (all parts family)", version: "2018", type: "controls" },
+        { code: "NIST_CSF", slug: "nist-csf-2.0", name: "NIST Cybersecurity Framework", description: "NIST Cybersecurity Framework 2.0 for improving critical infrastructure cybersecurity", version: "2.0", type: "controls" },
+        { code: "NIST80082", slug: "nist-800-82", name: "NIST SP 800-82", description: "NIST SP 800-82 Guide to Industrial Control Systems (ICS/OT) Security", version: "Rev 3", type: "controls" },
+        { code: "ISO27001", slug: "iso-27001-2022", name: "ISO/IEC 27001:2022", description: "ISO/IEC 27001:2022 Information Security Management System standard", version: "2022", type: "controls" },
+        { code: "ISO27019", slug: "iso-27019", name: "ISO/IEC 27019", description: "ISO/IEC 27019 Information security controls for the energy utility industry (energy/OT)", version: "2017", type: "controls" },
+        { code: "NERC_CIP", slug: "nerc-cip", name: "NERC CIP", description: "NERC CIP Critical Infrastructure Protection standards (CIP-002 through CIP-013)", version: "v7", type: "controls" },
+        { code: "CIS_CONTROLS", slug: "cis-controls-v8", name: "CIS Controls v8", description: "CIS Controls v8 cybersecurity best practices (mapped to OT where applicable)", version: "8.1", type: "controls" },
+        { code: "MITRE_ATTCK_ICS", slug: "mitre-attck-ics", name: "MITRE ATT&CK for ICS", description: "MITRE ATT&CK for Industrial Control Systems tactics and techniques library", version: "15", type: "techniques" },
+        { code: "UAE_NESA_IAS", slug: "uae-nesa-ias", name: "UAE NESA IA Standard", description: "UAE National Electronic Security Authority Information Assurance Standard controls", version: "2.0", type: "controls" },
+        { code: "DUBAI_ISR", slug: "dubai-isr-v2", name: "Dubai ISR v2", description: "Dubai Information Security Requirements (ISR) baseline controls version 2", version: "2.0", type: "controls" }
       ];
 
       const created = [];
       for (const framework of frameworks) {
         try {
-          // UPSERT by slug
+          // UPSERT by slug - UPDATE existing or INSERT new
           const existing = await db.select().from(schema.frameworks).where(eq(schema.frameworks.slug, framework.slug));
-          if (existing.length === 0) {
+          if (existing.length > 0) {
+            // Update existing framework
+            await db.update(schema.frameworks)
+              .set({
+                name: framework.name,
+                code: framework.code,
+                description: framework.description,
+                version: framework.version,
+                type: framework.type
+              })
+              .where(eq(schema.frameworks.slug, framework.slug));
+            created.push(existing[0]);
+          } else {
+            // Insert new framework
             const result = await storage.createFramework(framework);
             created.push(result);
           }
         } catch (e) {
-          console.warn(`Framework ${framework.slug} may already exist`);
+          console.warn(`Framework ${framework.slug} update/insert failed:`, e);
         }
       }
 
@@ -750,35 +767,69 @@ export function registerRoutes(app: express.Application) {
       const frameworkMap = new Map(frameworks.map(f => [f.slug, f.id]));
       
       const demoControls = [
-        // IEC 62443 Controls
+        // IEC 62443 Controls (4 controls)
         { framework_slug: 'iec-62443', code: 'SR-1.1', title: 'Human User Identification and Authentication', description: 'The control system shall provide the capability to identify and authenticate all human users', owner: 'Security Team', review_cadence_days: 90, status: 'planned' },
         { framework_slug: 'iec-62443', code: 'SR-1.2', title: 'Software Process and Device Identification and Authentication', description: 'The control system shall provide the capability to identify and authenticate all software processes and devices', owner: 'Engineering Team', review_cadence_days: 90, status: 'planned' },
         { framework_slug: 'iec-62443', code: 'SR-2.1', title: 'Authorization Enforcement', description: 'The control system shall enforce approved authorizations for logical access', owner: 'Security Team', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'iec-62443', code: 'SR-3.3', title: 'Segmentation', description: 'The control system shall provide the capability to logically segment control system networks', owner: 'Network Team', review_cadence_days: 90, status: 'planned' },
         
-        // NIST CSF 2.0 Controls
+        // NIST CSF 2.0 Controls (5 controls)
         { framework_slug: 'nist-csf-2.0', code: 'ID.AM-01', title: 'Physical devices and systems are inventoried', description: 'Maintain an accurate, detailed, and up-to-date inventory of all technology assets', owner: 'Asset Management', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'nist-csf-2.0', code: 'ID.AM-02', title: 'Software platforms and applications are inventoried', description: 'Maintain an accurate inventory of software platforms and applications', owner: 'Asset Management', review_cadence_days: 180, status: 'planned' },
         { framework_slug: 'nist-csf-2.0', code: 'PR.AC-01', title: 'Identities and credentials are issued, managed, verified, revoked', description: 'Manage user identities and credentials for the enterprise', owner: 'Identity Team', review_cadence_days: 90, status: 'planned' },
         { framework_slug: 'nist-csf-2.0', code: 'DE.CM-01', title: 'Networks and network services are monitored', description: 'Monitor network traffic to detect potential cybersecurity events', owner: 'SOC Team', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'nist-csf-2.0', code: 'RS.RP-01', title: 'Response plan is executed', description: 'Execute response processes and procedures', owner: 'Incident Response', review_cadence_days: 180, status: 'planned' },
         
-        // ISO 27019 Controls  
+        // NIST SP 800-82 Controls (4 controls)
+        { framework_slug: 'nist-800-82', code: '3.2.1', title: 'Account Management', description: 'Manage information system accounts, group memberships, privileges, workflow, notifications, deactivations, and authorizations', owner: 'Identity Team', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'nist-800-82', code: '3.7.2', title: 'System and Information Integrity Policy and Procedures', description: 'Develop, document, and disseminate system and information integrity policy and procedures', owner: 'IT Operations', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'nist-800-82', code: '5.2.3', title: 'Network Segmentation', description: 'Implement network segmentation for ICS networks based on the criticality and trust levels', owner: 'Network Team', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'nist-800-82', code: '6.1.1', title: 'Security Awareness and Training Policy', description: 'Develop and maintain security awareness and training policies for ICS personnel', owner: 'Training Team', review_cadence_days: 365, status: 'planned' },
+        
+        // ISO/IEC 27001:2022 Controls (4 controls)
+        { framework_slug: 'iso-27001-2022', code: 'A.5.1', title: 'Information security policies', description: 'Information security policy and topic-specific policies shall be defined', owner: 'Policy Team', review_cadence_days: 365, status: 'planned' },
+        { framework_slug: 'iso-27001-2022', code: 'A.8.1', title: 'Inventory of assets', description: 'Assets associated with information and information processing facilities shall be identified', owner: 'Asset Management', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'iso-27001-2022', code: 'A.9.1', title: 'Business requirements of access control', description: 'Access control policy shall be established, documented and reviewed', owner: 'Access Control', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'iso-27001-2022', code: 'A.12.6', title: 'Management of technical vulnerabilities', description: 'Information about technical vulnerabilities shall be obtained in a timely fashion', owner: 'Vulnerability Management', review_cadence_days: 90, status: 'planned' },
+        
+        // ISO/IEC 27019 Controls (3 controls)
         { framework_slug: 'iso-27019', code: 'A.5.1.1', title: 'Information security policies', description: 'A set of policies for information security shall be defined', owner: 'Policy Team', review_cadence_days: 365, status: 'planned' },
         { framework_slug: 'iso-27019', code: 'A.8.1.1', title: 'Inventory of assets', description: 'Assets associated with information and information processing facilities shall be identified', owner: 'Asset Management', review_cadence_days: 180, status: 'planned' },
         { framework_slug: 'iso-27019', code: 'A.9.1.1', title: 'Access control policy', description: 'An access control policy shall be established and reviewed', owner: 'Access Control', review_cadence_days: 180, status: 'planned' },
         
-        // IMO/ISM Cyber Controls
-        { framework_slug: 'imo-ism-cyber', code: 'CRM-1', title: 'Cyber Risk Management Policy', description: 'Integrate cyber risk management into existing ISM processes', owner: 'Marine Operations', review_cadence_days: 365, status: 'planned' },
-        { framework_slug: 'imo-ism-cyber', code: 'CRM-2', title: 'Crew Training and Awareness', description: 'Provide cyber security awareness training to all crew members', owner: 'Training Department', review_cadence_days: 180, status: 'planned' },
-        { framework_slug: 'imo-ism-cyber', code: 'CRM-3', title: 'Cyber Security Drills', description: 'Conduct regular cyber security drills and exercises', owner: 'Emergency Response', review_cadence_days: 90, status: 'planned' },
+        // NERC CIP Controls (5 controls)
+        { framework_slug: 'nerc-cip', code: 'CIP-002-7', title: 'Cyber Security – BES Cyber System Categorization', description: 'Categorize BES Cyber Systems and their associated BES Cyber Assets', owner: 'Compliance Team', review_cadence_days: 365, status: 'planned' },
+        { framework_slug: 'nerc-cip', code: 'CIP-003-8', title: 'Cyber Security – Security Management Controls', description: 'Specify consistent and sustainable security management controls', owner: 'Security Team', review_cadence_days: 365, status: 'planned' },
+        { framework_slug: 'nerc-cip', code: 'CIP-005-7', title: 'Cyber Security – Electronic Security Perimeter(s)', description: 'Manage Electronic Security Perimeters to control Electronic Access', owner: 'Network Team', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'nerc-cip', code: 'CIP-007-7', title: 'Cyber Security – Systems Security Management', description: 'Manage system security by specifying select technical, operational and procedural requirements', owner: 'IT Operations', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'nerc-cip', code: 'CIP-011-3', title: 'Cyber Security – Information Protection', description: 'Prevent unauthorized access to BES Cyber System Information', owner: 'Data Protection', review_cadence_days: 180, status: 'planned' },
         
-        // ISO/IEC 27001 Controls
-        { framework_slug: 'iso-27001', code: 'A.5.1', title: 'Information security policies', description: 'Information security policy and topic-specific policies shall be defined', owner: 'Policy Team', review_cadence_days: 365, status: 'planned' },
-        { framework_slug: 'iso-27001', code: 'A.8.1', title: 'Inventory of assets', description: 'Assets associated with information and information processing facilities shall be identified', owner: 'Asset Management', review_cadence_days: 180, status: 'planned' },
-        { framework_slug: 'iso-27001', code: 'A.9.1', title: 'Business requirements of access control', description: 'Access control policy shall be established, documented and reviewed', owner: 'Access Control', review_cadence_days: 180, status: 'planned' },
+        // CIS Controls v8 (4 controls - mapped to OT)
+        { framework_slug: 'cis-controls-v8', code: 'CIS-1', title: 'Inventory and Control of Enterprise Assets', description: 'Actively manage (inventory, track, and correct) all enterprise assets on the network', owner: 'Asset Management', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'cis-controls-v8', code: 'CIS-2', title: 'Inventory and Control of Software Assets', description: 'Actively manage (inventory, track, and correct) all software on the network', owner: 'Asset Management', review_cadence_days: 90, status: 'planned' },
+        { framework_slug: 'cis-controls-v8', code: 'CIS-12', title: 'Network Infrastructure Management', description: 'Establish, implement, and actively manage (track, report, correct) network devices', owner: 'Network Team', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'cis-controls-v8', code: 'CIS-4', title: 'Secure Configuration of Enterprise Assets and Software', description: 'Establish and maintain secure configurations for all authorized software and systems', owner: 'IT Operations', review_cadence_days: 180, status: 'planned' },
         
-        // NIST SP 800-82 Controls
-        { framework_slug: 'nist-800-82', code: '3.2.1', title: 'Account Management', description: 'Manage information system accounts, group memberships, privileges, workflow, notifications, deactivations, and authorizations', owner: 'Identity Team', review_cadence_days: 90, status: 'planned' },
-        { framework_slug: 'nist-800-82', code: '3.7.2', title: 'System and Information Integrity Policy and Procedures', description: 'Develop, document, and disseminate system and information integrity policy and procedures', owner: 'IT Operations', review_cadence_days: 180, status: 'planned' },
-        { framework_slug: 'nist-800-82', code: '5.2.3', title: 'Network Segmentation', description: 'Implement network segmentation for ICS networks based on the criticality and trust levels', owner: 'Network Team', review_cadence_days: 90, status: 'planned' }
+        // MITRE ATT&CK for ICS Techniques (8 techniques)
+        { framework_slug: 'mitre-attck-ics', code: 'T0817', title: 'Drive-by Compromise', description: 'Adversaries may gain access to a system through a user visiting a website over the normal course of browsing', owner: 'SOC Team', review_cadence_days: 90, status: 'reference' },
+        { framework_slug: 'mitre-attck-ics', code: 'T0866', title: 'Exploitation of Remote Services', description: 'Adversaries may leverage vulnerabilities in remote services to gain unauthorized access to internal systems', owner: 'Vulnerability Management', review_cadence_days: 90, status: 'reference' },
+        { framework_slug: 'mitre-attck-ics', code: 'T0883', title: 'Internet Accessible Device', description: 'Adversaries may gain access to industrial devices through direct connections to the internet', owner: 'Network Team', review_cadence_days: 90, status: 'reference' },
+        { framework_slug: 'mitre-attck-ics', code: 'T0886', title: 'Remote System Discovery', description: 'Adversaries may attempt to get a listing of other systems by IP address, hostname, or other logical identifier', owner: 'SOC Team', review_cadence_days: 90, status: 'reference' },
+        { framework_slug: 'mitre-attck-ics', code: 'T0840', title: 'Network Connection Enumeration', description: 'Adversaries may perform network connection enumeration to discover how industrial control devices communicate', owner: 'SOC Team', review_cadence_days: 90, status: 'reference' },
+        { framework_slug: 'mitre-attck-ics', code: 'T0856', title: 'Spoof Reporting Message', description: 'Adversaries may spoof reporting messages in control systems environments for evasion and to impair process control', owner: 'OT Security', review_cadence_days: 90, status: 'reference' },
+        { framework_slug: 'mitre-attck-ics', code: 'T0835', title: 'Manipulate I/O Image', description: 'Adversaries may manipulate the I/O image of PLCs through various means to prevent them from functioning as expected', owner: 'OT Security', review_cadence_days: 90, status: 'reference' },
+        { framework_slug: 'mitre-attck-ics', code: 'T0809', title: 'Data Destruction', description: 'Adversaries may perform data destruction over the course of an operation', owner: 'Incident Response', review_cadence_days: 90, status: 'reference' },
+        
+        // UAE NESA IA Standard Controls (4 controls)
+        { framework_slug: 'uae-nesa-ias', code: 'NESA-1.1', title: 'Information Security Governance', description: 'Establish governance framework for information security management', owner: 'Governance Team', review_cadence_days: 365, status: 'planned' },
+        { framework_slug: 'uae-nesa-ias', code: 'NESA-2.1', title: 'Risk Management', description: 'Implement comprehensive risk management processes for information assets', owner: 'Risk Management', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'uae-nesa-ias', code: 'NESA-3.1', title: 'Asset Management', description: 'Maintain inventory and classification of all information assets', owner: 'Asset Management', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'uae-nesa-ias', code: 'NESA-4.1', title: 'Access Control', description: 'Implement access control measures to protect information assets', owner: 'Access Control', review_cadence_days: 90, status: 'planned' },
+        
+        // Dubai ISR v2 Controls (3 controls)
+        { framework_slug: 'dubai-isr-v2', code: 'ISR-1.1', title: 'Security Policy Framework', description: 'Establish comprehensive information security policy framework', owner: 'Policy Team', review_cadence_days: 365, status: 'planned' },
+        { framework_slug: 'dubai-isr-v2', code: 'ISR-2.1', title: 'Incident Response', description: 'Implement incident response procedures for security events', owner: 'Incident Response', review_cadence_days: 180, status: 'planned' },
+        { framework_slug: 'dubai-isr-v2', code: 'ISR-3.1', title: 'Vulnerability Management', description: 'Conduct regular vulnerability assessments and remediation', owner: 'Vulnerability Management', review_cadence_days: 90, status: 'planned' }
       ];
 
       let inserted = 0, updated = 0, skipped = 0;

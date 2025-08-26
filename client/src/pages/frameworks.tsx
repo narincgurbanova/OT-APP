@@ -177,7 +177,7 @@ export default function Frameworks() {
   // Seed demo controls mutation
   const seedControlsMutation = useMutation({
     mutationFn: async () => {
-      const response = await authService.fetchWithAuth("/api/controls/seed", {
+      const response = await authService.fetchWithAuth("/api/frameworks/demo-controls", {
         method: "POST",
       });
       if (!response.ok) throw new Error("Failed to seed demo controls");
@@ -230,7 +230,7 @@ export default function Frameworks() {
           <Skeleton className="h-8 w-64 mb-2" />
           <Skeleton className="h-4 w-96" />
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6">
           {Array.from({ length: 4 }).map((_, i) => (
             <Card key={i}>
               <CardContent className="p-6">
@@ -290,7 +290,7 @@ export default function Frameworks() {
       </div>
 
       {/* Framework Overview Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6">
         {frameworks?.map((framework: any) => {
           // Use backend summary if available, fallback to client calculation
           const summary = selectedFramework === framework.id ? frameworkSummary : null;
@@ -298,6 +298,7 @@ export default function Frameworks() {
           const compliance = summary?.implementedPercent || calculateCompliance(frameworkControls);
           const totalControls = summary?.totalControls || frameworkControls.length;
           const implemented = summary?.implemented || frameworkControls.filter((c: any) => c.status === 'implemented').length;
+          const isMitreAttck = framework.type === 'techniques';
           
           return (
             <Card 
@@ -308,10 +309,20 @@ export default function Frameworks() {
             >
               <CardContent className="p-6">
                 <div className="flex items-center justify-between mb-4">
-                  <Book className="h-8 w-8 text-blue-600" />
-                  <Badge variant={compliance >= 80 ? "default" : compliance >= 60 ? "secondary" : "destructive"}>
-                    {Math.round(compliance)}%
-                  </Badge>
+                  {isMitreAttck ? (
+                    <Target className="h-8 w-8 text-red-600" />
+                  ) : (
+                    <Book className="h-8 w-8 text-blue-600" />
+                  )}
+                  {isMitreAttck ? (
+                    <Badge variant="outline" className="text-xs">
+                      Mapping only
+                    </Badge>
+                  ) : (
+                    <Badge variant={compliance >= 80 ? "default" : compliance >= 60 ? "secondary" : "destructive"}>
+                      {Math.round(compliance)}%
+                    </Badge>
+                  )}
                 </div>
                 <h3 className="font-semibold text-gray-900 mb-2" data-testid={`framework-name-${framework.code}`}>
                   {framework.name}
@@ -319,7 +330,7 @@ export default function Frameworks() {
                 <p className="text-sm text-gray-600 mb-4">{framework.description}</p>
                 
                 {/* Detailed metrics when selected */}
-                {selectedFramework === framework.id && summary ? (
+                {selectedFramework === framework.id && summary && !isMitreAttck ? (
                   <div className="space-y-3">
                     <div>
                       <div className="flex justify-between text-xs text-gray-600 mb-1">
@@ -360,6 +371,12 @@ export default function Frameworks() {
                         <div className="text-gray-500">N/A</div>
                       </div>
                     </div>
+                  </div>
+                ) : isMitreAttck ? (
+                  <div>
+                    <p className="text-xs text-gray-500 mt-2">
+                      {totalControls} techniques for reference mapping
+                    </p>
                   </div>
                 ) : (
                   <div>

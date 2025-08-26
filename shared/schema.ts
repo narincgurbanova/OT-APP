@@ -163,6 +163,7 @@ export const frameworks = pgTable("frameworks", {
   slug: text("slug").notNull().unique(),
   description: text("description"),
   version: text("version"),
+  type: text("type").notNull().default("controls"), // controls, techniques
   created_at: timestamp("created_at").notNull().default(sql`now()`)
 });
 
