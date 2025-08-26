@@ -164,7 +164,7 @@ export default function Dashboard() {
       {overview && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Clock className="w-4 h-4" />
-          Last updated: {formatLastUpdated(overview.meta.refreshed_at)}
+          Last updated: {formatLastUpdated(overview.meta?.refreshed_at || new Date())}
         </div>
       )}
 
@@ -279,9 +279,9 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-blue-600">
-                    {Math.round(overview.segmentation.zones_meeting_slt_pct * 100)}%
+                    {Math.round((overview.segmentation?.zones_meeting_slt_pct || 0) * 100)}%
                   </div>
-                  <Progress value={overview.segmentation.zones_meeting_slt_pct * 100} className="mt-2" />
+                  <Progress value={(overview.segmentation?.zones_meeting_slt_pct || 0) * 100} className="mt-2" />
                 </CardContent>
               </Card>
             </Link>
@@ -292,15 +292,15 @@ export default function Dashboard() {
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm font-medium flex items-center gap-2">
                     Backups
-                    {getStatusIcon(overview.integrity.backup.last)}
+                    {getStatusIcon(overview.integrity?.backup?.last || 'unknown')}
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div className="text-lg font-bold">
-                    {Math.round(overview.integrity.backup.success30 * 100)}% (30d)
+                    {Math.round((overview.integrity?.backup?.success30 || 0) * 100)}% (30d)
                   </div>
                   <div className="text-sm text-muted-foreground">
-                    Last: {overview.integrity.backup.last.toUpperCase()}
+                    Last: {(overview.integrity?.backup?.last || 'unknown').toUpperCase()}
                   </div>
                 </CardContent>
               </Card>
@@ -311,15 +311,15 @@ export default function Dashboard() {
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm font-medium flex items-center gap-2">
                     Restore Drill
-                    {getStatusIcon(overview.integrity.restore_drill.status)}
+                    {getStatusIcon(overview.integrity?.restore_drill?.status || 'unknown')}
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div className="text-lg font-bold">
-                    {overview.integrity.restore_drill.status}
+                    {overview.integrity?.restore_drill?.status || 'Unknown'}
                   </div>
                   <div className="text-sm text-muted-foreground">
-                    {overview.integrity.restore_drill.days_since} days ago
+                    {overview.integrity?.restore_drill?.days_since || 0} days ago
                   </div>
                 </CardContent>
               </Card>
@@ -330,12 +330,12 @@ export default function Dashboard() {
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm font-medium flex items-center gap-2">
                     Audit Seals Chain
-                    {getStatusIcon(overview.integrity.audit_seals.chain)}
+                    {getStatusIcon(overview.integrity?.audit_seals?.chain || 'unknown')}
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div className="text-lg font-bold">
-                    {overview.integrity.audit_seals.chain}
+                    {overview.integrity?.audit_seals?.chain || 'Unknown'}
                   </div>
                   <div className="text-sm text-muted-foreground">
                     Chain integrity verified
@@ -352,10 +352,10 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-red-600">
-                    {overview.detection.darktrace.crit_high_7}
+                    {overview.detection?.darktrace?.crit_high_7 || 0}
                   </div>
                   <div className="text-sm text-muted-foreground">
-                    {overview.detection.darktrace.crit_high_30} in 30d (Crit/High)
+                    {overview.detection?.darktrace?.crit_high_30 || 0} in 30d (Crit/High)
                   </div>
                 </CardContent>
               </Card>
@@ -368,10 +368,10 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-yellow-600">
-                    {overview.detection.policy_violations.last7}
+                    {overview.detection?.policy_violations?.last7 || 0}
                   </div>
                   <div className="text-sm text-muted-foreground">
-                    {overview.detection.policy_violations.last30} in 30d
+                    {overview.detection?.policy_violations?.last30 || 0} in 30d
                   </div>
                 </CardContent>
               </Card>
@@ -384,7 +384,7 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-lg font-bold">
-                    {overview.detection.mttd_hours}h / {overview.detection.mttr_hours}h
+                    {overview.detection?.mttd_hours || 0}h / {overview.detection?.mttr_hours || 0}h
                   </div>
                   <div className="text-sm text-muted-foreground">
                     Mean Time to Detect/Resolve
@@ -401,10 +401,10 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-red-600">
-                    {overview.hygiene.vulns.critical + overview.hygiene.vulns.high}
+                    {(overview.hygiene?.vulns?.critical || 0) + (overview.hygiene?.vulns?.high || 0)}
                   </div>
                   <div className="text-sm text-muted-foreground">
-                    {overview.hygiene.vulns.critical} Critical, {overview.hygiene.vulns.high} High
+                    {overview.hygiene?.vulns?.critical || 0} Critical, {overview.hygiene?.vulns?.high || 0} High
                   </div>
                 </CardContent>
               </Card>
@@ -417,10 +417,10 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-yellow-600">
-                    {overview.hygiene.certs.exp30}
+                    {overview.hygiene?.certs?.exp30 || 0}
                   </div>
                   <div className="text-sm text-muted-foreground">
-                    {overview.hygiene.certs.exp90} in ≤90d
+                    {overview.hygiene?.certs?.exp90 || 0} in ≤90d
                   </div>
                 </CardContent>
               </Card>
@@ -433,7 +433,7 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-blue-600">
-                    {Math.round(overview.hygiene.patch.quarter_pct * 100)}%
+                    {Math.round((overview.hygiene?.patch?.quarter_pct || 0) * 100)}%
                   </div>
                   <div className="text-sm text-muted-foreground">
                     This quarter progress
