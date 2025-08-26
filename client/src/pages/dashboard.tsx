@@ -141,7 +141,7 @@ export default function Dashboard() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Sites</SelectItem>
-              {sites?.map((site: any) => (
+              {Array.isArray(sites) && sites.map((site: any) => (
                 <SelectItem key={site.id} value={site.id}>
                   {site.name === "Jade offshore facility" ? "Jade Offshore Facility" : site.name}
                 </SelectItem>
@@ -164,7 +164,7 @@ export default function Dashboard() {
       {overview && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Clock className="w-4 h-4" />
-          Last updated: {formatLastUpdated(overview.meta?.refreshed_at || new Date())}
+          Last updated: {formatLastUpdated(overview.meta?.refreshed_at || new Date().toISOString())}
         </div>
       )}
 

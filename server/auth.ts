@@ -103,7 +103,7 @@ export function configureMicrosoftAuth() {
     passReqToCallback: true,
     scope: ['profile', 'email', 'openid'],
     loggingLevel: 'error',
-    nonceLifetime: null,
+    nonceLifetime: undefined,
     nonceMaxAmount: 5,
     useCookieInsteadOfSession: false,
     cookieEncryptionKeys: [

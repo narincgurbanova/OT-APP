@@ -41,7 +41,7 @@ export async function apiRequest<T = any>(
   }
 
   // Merge additional headers
-  Object.assign(opts.headers, headers);
+  Object.assign(opts.headers || {}, headers || {});
 
   // Avoid logging FormData via postMessage to prevent cloning errors
   try {

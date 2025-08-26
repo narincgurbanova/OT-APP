@@ -104,6 +104,7 @@ export const assets = pgTable("assets", {
   model: text("model"),
   firmware: text("firmware"),
   criticality: text("criticality").notNull().default("medium"), // low, medium, high, critical
+  status: text("status").notNull().default("active"), // active, inactive, maintenance, decommissioned
   tags: json("tags").notNull().default("[]"),
   first_seen: timestamp("first_seen").notNull().default(sql`now()`),
   last_seen: timestamp("last_seen").notNull().default(sql`now()`),
@@ -353,6 +354,7 @@ export const events = pgTable("events", {
   policy_id: varchar("policy_id").notNull().references(() => policies.id),
   asset_id: varchar("asset_id").references(() => assets.id),
   severity: text("severity").notNull(), // low, medium, high, critical
+  event_type: text("event_type").notNull().default("policy_violation"), // policy_violation, anomaly, alert, incident
   title: text("title").notNull(),
   description: text("description").notNull(),
   metadata: json("metadata"), // Additional event data
@@ -1226,7 +1228,7 @@ export const insertPMSRunSchema = createInsertSchema(pms_runs).omit({
 });
 export const insertDeviceConfigSchema = createInsertSchema(device_configs).omit({ 
   id: true, 
-  taken_at: true 
+  collected_at: true 
 });
 export const insertFirmwareHashSchema = createInsertSchema(firmware_hashes).omit({ 
   id: true, 

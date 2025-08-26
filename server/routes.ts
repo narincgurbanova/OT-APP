@@ -316,9 +316,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return acc;
       }, {} as Record<string, number>);
 
-      // Risk severity distribution
-      const riskSeverityCounts = risks.filter(r => r.status === 'active').reduce((acc, risk) => {
-        acc[risk.severity] = (acc[risk.severity] || 0) + 1;
+      // Risk score distribution (using risk_score ranges instead of severity)
+      const riskScoreCounts = risks.filter(r => r.status === 'active').reduce((acc, risk) => {
+        const scoreLevel = risk.risk_score >= 15 ? 'high' : risk.risk_score >= 8 ? 'medium' : 'low';
+        acc[scoreLevel] = (acc[scoreLevel] || 0) + 1;
         return acc;
       }, {} as Record<string, number>);
 
@@ -344,7 +345,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         },
         distributions: {
           asset_status: assetStatusCounts,
-          risk_severity: riskSeverityCounts
+          risk_score: riskScoreCounts
         },
         recent_events: events.map(event => ({
           id: event.id,
