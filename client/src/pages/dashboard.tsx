@@ -355,7 +355,7 @@ export default function Dashboard() {
                     {overview.detection?.darktrace?.crit_high_7 || 0}
                   </div>
                   <div className="text-sm text-muted-foreground">
-                    {overview.detection?.darktrace?.crit_high_30 || 0} in 30d (Crit/High)
+                    {overview.detection?.darktrace?.crit_high_30 || 0} in 30d
                   </div>
                 </CardContent>
               </Card>
