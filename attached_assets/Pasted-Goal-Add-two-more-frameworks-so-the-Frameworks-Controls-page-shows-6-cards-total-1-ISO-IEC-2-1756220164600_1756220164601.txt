@@ -1,0 +1,48 @@
+Goal
+Add two more frameworks so the “Frameworks & Controls” page shows 6 cards total:
+1) ISO/IEC 27001 (controls sourced from 27002)
+2) NIST SP 800-82 (ICS/OT)
+
+Acceptance criteria
+- “Frameworks & Controls” page shows: IEC 62443, NIST CSF, ISO/IEC 27019, IMO/ISM Cyber, **ISO/IEC 27001**, **NIST 800-82** (6 cards total).
+- API `GET /api/frameworks` returns an array of 6 items with these names.
+- “Seed Frameworks” adds the two new frameworks if missing (idempotent).
+- “Load Demo Controls” produces at least 3 demo controls per new framework so the progress bars are non-zero.
+- Import path for real controls via CSV continues to work (use same schema as other frameworks).
+- No CSP violations, no TypeScript/ESLint errors, app boots cleanly.
+
+What to change
+1) Find where frameworks are defined/seeded (look for seed code or constants used by `/api/frameworks`). Extend it with:
+   - key: `iso27001`, name: `ISO/IEC 27001`, description: “Information Security Management System standard. Controls sourced from ISO/IEC 27002.”
+   - key: `nist80082`, name: `NIST SP 800-82`, description: “Guide to Industrial Control Systems (ICS) Security.”
+   Make seeding **idempotent** (UPSERT by key).
+
+2) “Load Demo Controls” button/endpoint:
+   - Ensure the same loader also creates 3+ representative demo controls for **iso27001** and **nist80082**.
+   Example demo control rows (use your existing control model):
+     ISO 27001:
+       - A.5 Information security policies
+       - A.8 Asset management
+       - A.9 Access control
+     NIST 800-82:
+       - 3.2.1 Boundary Protection
+       - 3.7.2 Least Functionality
+       - 5.2.3 Security Monitoring
+   Titles/IDs can follow your existing convention (e.g., `ISO27001-A.5`, `NIST80082-3.2.1`).
+
+3) CSV import compatibility:
+   - Reuse the current CSV schema (same columns as your other frameworks). Verify that importing a CSV with `framework_key=iso27001` or `framework_key=nist80082` works without code changes. If the code uses a lookup table, add the two new keys there as well.
+
+4) UI:
+   - No layout changes; the new frameworks must render as standard cards like the existing four.
+   - Keep the card order similar to: IEC 62443, NIST CSF, ISO/IEC 27019, IMO/ISM Cyber, ISO/IEC 27001, NIST 800-82.
+
+5) Return the **full file contents** for every file you modify or add (not diffs), including any seed/constants, API handlers, model changes, demo-control loaders, and tests.
+
+Verification steps (Agent should perform)
+- Run the app, open `/frameworks` and confirm 6 cards.
+- Hit the APIs:
+  - `GET /api/frameworks` => length 6 and includes the two new names/keys.
+  - Run “Seed Frameworks”, then “Load Demo Controls”, and confirm the new cards show non-zero counts (e.g., “3 of 3 controls”).
+- Ensure the operations are idempotent (re-running seed/demo does not duplicate rows).
+- No CSP/console errors.
