@@ -212,6 +212,91 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Dashboard endpoints
+  // Overview API - Main dashboard endpoint
+  app.get("/api/overview", authenticateToken, async (req: AuthenticatedRequest, res) => {
+    try {
+      const siteId = req.query.site_id as string;
+      
+      // Get comprehensive overview data for OT cybersecurity dashboard
+      const [sites, assets, risks, incidents, events] = await Promise.all([
+        storage.listSites(),
+        storage.listAssets(),
+        storage.listRisks(),
+        storage.listIncidents(),
+        storage.listEvents(undefined, 10) // Last 10 events
+      ]);
+
+      // Filter by site if specified
+      const filteredAssets = siteId && siteId !== 'all' 
+        ? assets.filter(a => a.site_id === siteId)
+        : assets;
+
+      // Calculate key metrics
+      const totalAssets = filteredAssets.length;
+      const criticalAssets = filteredAssets.filter(a => a.criticality === 'critical').length;
+      const activeRisks = risks.filter(r => r.status === 'active').length;
+      const highRisks = risks.filter(r => r.status === 'active' && (r.risk_score >= 15)).length;
+      const openIncidents = incidents.filter(i => i.status === 'open').length;
+      const criticalIncidents = incidents.filter(i => i.status === 'open' && i.severity === 'critical').length;
+
+      // Asset status distribution
+      const assetStatusCounts = filteredAssets.reduce((acc, asset) => {
+        acc[asset.status] = (acc[asset.status] || 0) + 1;
+        return acc;
+      }, {} as Record<string, number>);
+
+      // Risk severity distribution
+      const riskSeverityCounts = risks.filter(r => r.status === 'active').reduce((acc, risk) => {
+        acc[risk.severity] = (acc[risk.severity] || 0) + 1;
+        return acc;
+      }, {} as Record<string, number>);
+
+      // Overall security posture score (0-100)
+      const postureScore = Math.max(0, Math.min(100, 
+        100 - (highRisks * 8) - (criticalIncidents * 15) - (openIncidents * 5)
+      ));
+
+      const overview = {
+        meta: {
+          refreshed_at: new Date().toISOString(),
+          site_id: siteId || 'all',
+          generated_by: req.user!.username
+        },
+        metrics: {
+          total_assets: totalAssets,
+          critical_assets: criticalAssets,
+          active_risks: activeRisks,
+          high_risks: highRisks,
+          open_incidents: openIncidents,
+          critical_incidents: criticalIncidents,
+          posture_score: Math.round(postureScore)
+        },
+        distributions: {
+          asset_status: assetStatusCounts,
+          risk_severity: riskSeverityCounts
+        },
+        recent_events: events.map(event => ({
+          id: event.id,
+          type: event.event_type,
+          severity: event.severity,
+          description: event.description,
+          timestamp: event.created_at
+        })),
+        health_indicators: {
+          asset_visibility: totalAssets > 0 ? 'good' : 'warning',
+          risk_management: highRisks < 5 ? 'good' : 'critical',
+          incident_response: openIncidents === 0 ? 'excellent' : openIncidents < 3 ? 'good' : 'critical',
+          security_posture: postureScore >= 80 ? 'excellent' : postureScore >= 60 ? 'good' : 'critical'
+        }
+      };
+
+      res.json(overview);
+    } catch (error) {
+      console.error('Failed to fetch overview:', error);
+      res.status(500).json({ error: "Failed to fetch overview data" });
+    }
+  });
+
   app.get("/api/dashboard/stats", authenticateToken, async (req: AuthenticatedRequest, res) => {
     try {
       const siteId = req.query.site_id as string;
