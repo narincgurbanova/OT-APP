@@ -93,7 +93,7 @@ class AuthService {
   }
 
   async fetchWithAuth(url: string, options: RequestInit = {}): Promise<Response> {
-    const headers = {
+    const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       ...options.headers,
     };

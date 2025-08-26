@@ -25,6 +25,7 @@ export const users = pgTable("users", {
   role: text("role").notNull().default("viewer"), // viewer, analyst, engineer, admin
   mfa_enabled: boolean("mfa_enabled").notNull().default(false),
   active: boolean("active").notNull().default(true),
+  microsoft_id: text("microsoft_id").unique(),
   created_at: timestamp("created_at").notNull().default(sql`now()`),
   updated_at: timestamp("updated_at").notNull().default(sql`now()`),
   last_login: timestamp("last_login")

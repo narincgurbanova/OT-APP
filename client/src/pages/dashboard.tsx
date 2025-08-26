@@ -237,9 +237,9 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-blue-600">
-                    {Math.round(overview.compliance.implemented_pct * 100)}%
+                    {Math.round((overview.compliance?.implemented_pct || 0) * 100)}%
                   </div>
-                  <Progress value={overview.compliance.implemented_pct * 100} className="mt-2" />
+                  <Progress value={(overview.compliance?.implemented_pct || 0) * 100} className="mt-2" />
                 </CardContent>
               </Card>
             </Link>
@@ -251,9 +251,9 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-green-600">
-                    {Math.round(overview.compliance.evidence_pct * 100)}%
+                    {Math.round((overview.compliance?.evidence_pct || 0) * 100)}%
                   </div>
-                  <Progress value={overview.compliance.evidence_pct * 100} className="mt-2" />
+                  <Progress value={(overview.compliance?.evidence_pct || 0) * 100} className="mt-2" />
                 </CardContent>
               </Card>
             </Link>
@@ -265,9 +265,9 @@ export default function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-green-600">
-                    {Math.round(overview.compliance.reviews_on_time_pct * 100)}%
+                    {Math.round((overview.compliance?.reviews_on_time_pct || 0) * 100)}%
                   </div>
-                  <Progress value={overview.compliance.reviews_on_time_pct * 100} className="mt-2" />
+                  <Progress value={(overview.compliance?.reviews_on_time_pct || 0) * 100} className="mt-2" />
                 </CardContent>
               </Card>
             </Link>
