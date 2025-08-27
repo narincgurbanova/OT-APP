@@ -659,7 +659,7 @@ export function registerRoutes(app: express.Application) {
   app.get("/api/overview", isDev ? [] : authenticateToken, async (req: AuthenticatedRequest, res) => {
     try {
       const siteId = req.query.site_id as string;
-      const overview = await storage.getOverviewData(siteId);
+      const overview = await storage.getDashboardStats(siteId);
       res.json(overview);
     } catch (error) {
       console.error('Failed to fetch overview data:', error);
