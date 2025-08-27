@@ -29,50 +29,12 @@ import {
 import { apiRequest } from "@/lib/queryClient";
 
 interface OverviewData {
-  compliance: {
-    implemented_pct: number;
-    evidence_pct: number;
-    reviews_on_time_pct: number;
-    by_framework: Array<{ name: string; pct: number }>;
-  };
-  integrity: {
-    backup: { last: string; success30: number };
-    restore_drill: { status: string; days_since: number };
-    audit_seals: { chain: string };
-  };
-  detection: {
-    darktrace: { crit_high_7: number; crit_high_30: number };
-    policy_violations: { last7: number; last30: number };
-    mttd_hours: number;
-    mttr_hours: number;
-  };
-  hygiene: {
-    vulns: { critical: number; high: number };
-    certs: { exp30: number; exp90: number };
-    patch: { quarter_pct: number };
-  };
-  threat_intel: {
-    new_advisories: number;
-    kev_items: number;
-    matched_assets: number;
-    feeds_active: number;
-  };
-  ops: {
-    sensors_ok_pct: number;
-    ingest_queue_s: number;
-    pms: { on_time_pct: number; overdue: number };
-  };
-  exposure: {
-    external_connections_valid_pct: number;
-    licenses_exp90: number;
-    exceptions: { open: number; expired: number };
-  };
-  segmentation: {
-    zones_meeting_slt_pct: number;
-  };
-  meta: {
-    refreshed_at: string;
-  };
+  totalAssets: string;
+  criticalAssets: string;
+  openRisks: string;
+  highRisks: string;
+  openIncidents: string;
+  events24h: string;
 }
 
 export default function Dashboard() {
@@ -164,7 +126,7 @@ export default function Dashboard() {
       {overview && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Clock className="w-4 h-4" />
-          Last updated: {formatLastUpdated(overview.meta?.refreshed_at || new Date().toISOString())}
+          Last updated: {formatLastUpdated(new Date().toISOString())}
         </div>
       )}
 
