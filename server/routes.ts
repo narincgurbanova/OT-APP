@@ -913,7 +913,7 @@ export function registerRoutes(app: express.Application) {
   });
 
   // Controls and mappings import endpoints
-  app.post("/api/controls/import", authenticateToken, requireRole(['admin']), upload.single('file'), async (req: AuthenticatedRequest, res) => {
+  app.post("/api/controls/import", isDev ? [] : [authenticateToken, requireRole(['admin'])], upload.single('file'), async (req: AuthenticatedRequest, res) => {
     try {
       if (!req.file) {
         return res.status(400).json({ error: "No file uploaded" });

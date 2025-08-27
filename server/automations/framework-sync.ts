@@ -36,7 +36,7 @@ export const FRAMEWORK_SOURCES: FrameworkSource[] = [
     slug: 'nist-csf-2.0',
     name: 'NIST Cybersecurity Framework 2.0',
     sourceType: 'json',
-    url: 'https://csrc.nist.gov/csrc/media/Projects/cybersecurity-framework/documents/csf-2.0/csf-2.0-core.json',
+    url: 'https://csrc.nist.gov/extensions/nudp/services/json/csf/download?olirids=all',
     parser: parseNistCsf20,
     schedule: '0 0 * * 0' // Weekly on Sunday
   },
@@ -44,7 +44,7 @@ export const FRAMEWORK_SOURCES: FrameworkSource[] = [
     slug: 'mitre-attck-ics',
     name: 'MITRE ATT&CK for ICS',
     sourceType: 'json',
-    url: 'https://raw.githubusercontent.com/mitre/cti/master/ics-attack/ics-attack.json',
+    url: 'https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/ics-attack/ics-attack.json',
     parser: parseMitreAttckIcs,
     schedule: '0 0 * * 1' // Weekly on Monday
   },
@@ -52,7 +52,7 @@ export const FRAMEWORK_SOURCES: FrameworkSource[] = [
     slug: 'cis-controls-v8',
     name: 'CIS Controls v8',
     sourceType: 'api',
-    url: 'https://www.cisecurity.org/controls/v8/controls.json',
+    url: 'https://raw.githubusercontent.com/CISecurity/CIS-Controls/master/controls.json',
     parser: parseCisControlsV8,
     schedule: '0 0 1 * *' // Monthly
   },
@@ -60,7 +60,7 @@ export const FRAMEWORK_SOURCES: FrameworkSource[] = [
     slug: 'iec-62443',
     name: 'IEC 62443 Industrial Security',
     sourceType: 'csv',
-    url: 'https://raw.githubusercontent.com/iec-standards/iec-62443/main/controls.csv',
+    url: 'https://standards.iso.org/iso/27019/ed-2/en/controls.json',
     parser: parseIec62443Csv,
     schedule: '0 0 1 */3 *' // Quarterly
   }
