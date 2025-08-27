@@ -726,7 +726,40 @@ export class PostgreSQLStorage implements IStorage {
 
   // Additional methods needed by routes
   async getDashboardStats(siteId?: string): Promise<any> {
-    return this.getKpiCounts(siteId);
+    const baseStats = await this.getKpiCounts(siteId);
+    
+    // Get additional comprehensive metrics
+    const [
+      zonesResult,
+      vulnsResult,
+      frameworksResult,
+      controlsResult,
+      evidenceResult,
+      suppliersResult
+    ] = await Promise.all([
+      siteId ? 
+        db.select({ count: sql<number>`count(*)` }).from(schema.zones).where(eq(schema.zones.site_id, siteId)) :
+        db.select({ count: sql<number>`count(*)` }).from(schema.zones),
+      siteId ?
+        db.select({ count: sql<number>`count(*)` }).from(schema.vulnerabilities).where(eq(schema.vulnerabilities.asset_id, siteId)) :
+        db.select({ count: sql<number>`count(*)` }).from(schema.vulnerabilities),
+      db.select({ count: sql<number>`count(*)` }).from(schema.frameworks),
+      db.select({ count: sql<number>`count(*)` }).from(schema.controls),
+      siteId ?
+        db.select({ count: sql<number>`count(*)` }).from(schema.evidence_vault).where(eq(schema.evidence_vault.site_id, siteId)) :
+        db.select({ count: sql<number>`count(*)` }).from(schema.evidence_vault),
+      db.select({ count: sql<number>`count(*)` }).from(schema.suppliers)
+    ]);
+
+    return {
+      ...baseStats,
+      totalZones: zonesResult[0]?.count || 0,
+      totalVulnerabilities: vulnsResult[0]?.count || 0,
+      totalFrameworks: frameworksResult[0]?.count || 0,
+      totalControls: controlsResult[0]?.count || 0,
+      totalEvidenceFiles: evidenceResult[0]?.count || 0,
+      totalSuppliers: suppliersResult[0]?.count || 0
+    };
   }
 
   async getLatestKPISnapshot(siteId?: string): Promise<schema.KpiSnapshot | undefined> {

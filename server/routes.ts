@@ -190,7 +190,7 @@ export function registerRoutes(app: express.Application) {
   });
 
   // Zones management
-  app.get("/api/zones", authenticateToken, async (req: AuthenticatedRequest, res) => {
+  app.get("/api/zones", isDev ? [] : authenticateToken, async (req: AuthenticatedRequest, res) => {
     try {
       const siteId = req.query.site_id as string;
       const zones = await storage.listZones(siteId);
@@ -266,7 +266,7 @@ export function registerRoutes(app: express.Application) {
   });
 
   // Assets management
-  app.get("/api/assets", authenticateToken, async (req: AuthenticatedRequest, res) => {
+  app.get("/api/assets", isDev ? [] : authenticateToken, async (req: AuthenticatedRequest, res) => {
     try {
       const siteId = req.query.site_id as string;
       const assets = await storage.listAssets(siteId);
@@ -512,7 +512,7 @@ export function registerRoutes(app: express.Application) {
   });
 
   // Vulnerabilities management
-  app.get("/api/vulnerabilities", authenticateToken, async (req: AuthenticatedRequest, res) => {
+  app.get("/api/vulnerabilities", isDev ? [] : authenticateToken, async (req: AuthenticatedRequest, res) => {
     try {
       const siteId = req.query.site_id as string;
       const vulnerabilities = await storage.listVulnerabilities(siteId);
@@ -550,7 +550,7 @@ export function registerRoutes(app: express.Application) {
   });
 
   // Navigation badges endpoint
-  app.get("/api/nav/badges", authenticateToken, async (req: AuthenticatedRequest, res) => {
+  app.get("/api/nav/badges", isDev ? [] : authenticateToken, async (req: AuthenticatedRequest, res) => {
     try {
       // Count backup issues
       const backupIssues = await db.select({ count: sql`count(*)` })

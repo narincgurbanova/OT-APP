@@ -22,6 +22,12 @@ interface OverviewData {
   highRisks: string;
   openIncidents: string;
   events24h: string;
+  totalZones?: string;
+  totalVulnerabilities?: string;
+  totalFrameworks?: string;
+  totalControls?: string;
+  totalEvidenceFiles?: string;
+  totalSuppliers?: string;
 }
 
 export default function Dashboard() {
@@ -233,6 +239,126 @@ export default function Dashboard() {
                 </div>
                 <div className="text-sm text-muted-foreground">
                   Recent activity
+                </div>
+              </CardContent>
+            </Card>
+          </Link>
+
+          {/* Network Zones */}
+          <Link href="/zones">
+            <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center text-sm font-medium">
+                  <Shield className="w-4 h-4 mr-2" />
+                  Network Zones
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold text-purple-600">
+                  {overview.totalZones || "0"}
+                </div>
+                <div className="text-sm text-muted-foreground">
+                  Segmented zones
+                </div>
+              </CardContent>
+            </Card>
+          </Link>
+
+          {/* Vulnerabilities */}
+          <Link href="/vulnerabilities">
+            <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center text-sm font-medium">
+                  <AlertTriangle className="w-4 h-4 mr-2 text-orange-500" />
+                  Vulnerabilities
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold text-orange-600">
+                  {overview.totalVulnerabilities || "0"}
+                </div>
+                <div className="text-sm text-muted-foreground">
+                  Security issues
+                </div>
+              </CardContent>
+            </Card>
+          </Link>
+
+          {/* Compliance Frameworks */}
+          <Link href="/frameworks">
+            <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center text-sm font-medium">
+                  <Database className="w-4 h-4 mr-2" />
+                  Frameworks
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold text-indigo-600">
+                  {overview.totalFrameworks || "0"}
+                </div>
+                <div className="text-sm text-muted-foreground">
+                  Compliance standards
+                </div>
+              </CardContent>
+            </Card>
+          </Link>
+
+          {/* Security Controls */}
+          <Link href="/controls">
+            <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center text-sm font-medium">
+                  <Shield className="w-4 h-4 mr-2" />
+                  Security Controls
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold text-green-600">
+                  {overview.totalControls || "0"}
+                </div>
+                <div className="text-sm text-muted-foreground">
+                  Active controls
+                </div>
+              </CardContent>
+            </Card>
+          </Link>
+
+          {/* Evidence Files */}
+          <Link href="/evidence">
+            <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center text-sm font-medium">
+                  <Database className="w-4 h-4 mr-2" />
+                  Evidence Files
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold text-cyan-600">
+                  {overview.totalEvidenceFiles || "0"}
+                </div>
+                <div className="text-sm text-muted-foreground">
+                  Audit evidence
+                </div>
+              </CardContent>
+            </Card>
+          </Link>
+
+          {/* Suppliers */}
+          <Link href="/suppliers">
+            <Card className="cursor-pointer hover:bg-muted/50 transition-colors">
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center text-sm font-medium">
+                  <Database className="w-4 h-4 mr-2" />
+                  Suppliers
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold text-teal-600">
+                  {overview.totalSuppliers || "0"}
+                </div>
+                <div className="text-sm text-muted-foreground">
+                  Vendor partners
                 </div>
               </CardContent>
             </Card>
