@@ -1,0 +1,71 @@
+Please update my Frameworks & Controls window so it displays 40 framework cards instead of the current 10.
+
+I already have these 10 active cards:
+
+IEC 62443
+
+NIST Cybersecurity Framework
+
+NIST SP 800-82
+
+ISO/IEC 27001:2022
+
+ISO/IEC 27019
+
+NERC CIP
+
+CIS Controls v8
+
+MITRE ATT&CK for ICS
+
+UAE NESA IA Standard
+
+Dubai ISR v2
+
+Please add the following 30 additional OT/ICS frameworks as cards, so the full list contains 40 in total:
+11. ISO/IEC 15408 (Common Criteria for OT devices)
+12. ISA 95 (Enterprise–Control Integration)
+13. ISA/IEC TR 84.00.09 (Cybersecurity for SIS)
+14. Industrial Internet Consortium (IIC) Security Framework
+15. OGP / IOGP Cybersecurity Guidelines
+16. API 1164 (Pipeline SCADA Security)
+17. AWWA Cybersecurity Guidance (Water Sector)
+18. NIST SP 800-53 (OT-relevant controls)
+19. NIST SP 800-171 (Supply Chain for ICS vendors)
+20. NIST SP 1800 Series (ICS practice guides)
+21. API 780 (Cybersecurity Risk Assessment for Petrochemicals)
+22. DOE C2M2 (Energy Sector Maturity Model)
+23. DHS CISA ICS Advisories (ICS-CERT baseline)
+24. ANSI/ISA 99 (legacy OT framework)
+25. NISTIR 8219 (ICS Testbeds)
+26. FERC Reliability Standards (OT focus)
+27. North American Transmission Forum (NATF) Security Practices
+28. ENISA Good Practices for ICS/SCADA
+29. EU NIS2 Directive (Critical Infrastructure OT)
+30. CEN-CENELEC JTC 13 Standards (Industrial IoT Security)
+31. UK NCSC Cyber Assessment Framework (CAF)
+32. OG86 (Oil & Gas Cybersecurity Standard)
+33. BSI ICS Security Compendium
+34. ANSSI ICS Cybersecurity Guidelines
+35. DIN SPEC 27072 (Industrial Control Security)
+36. IEC 62351 (Power & SCADA Communications Security)
+37. Qatar Q-CERT ICS Security Guidelines
+38. Saudi Arabia NCA Essential Cybersecurity Controls (with OT annex)
+39. Oman National Cybersecurity Framework (with OT focus)
+40. African Union Malabo Convention
+41. South Africa NCPF (OT/CNI policy framework)
+42. Nigeria National Cybersecurity Policy (ICS/SCADA)
+43. ASD Essential Eight (adapted for OT)
+44. AESCSF (Energy Sector Cybersecurity Framework)
+
+Implementation notes:
+
+Each framework should be displayed as a card (same style as the current 10).
+
+For frameworks with public feeds (e.g., NIST CSF, MITRE ATT&CK ICS, CISA KEV, ICS-CERT), enable Sync from Sources.
+
+For frameworks without public feeds (ISO, regional standards), enable Import Controls so I can upload CSVs.
+
+Ensure the UI grid supports 40 cards without truncation (scrollable or expandable).
+
+✅ Deliverable: Frameworks & Controls window should show 40 cards total (the existing 10 plus 30 new OT/ICS frameworks listed above).

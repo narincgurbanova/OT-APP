@@ -202,6 +202,60 @@ function parseCisControlsV8(data: any): ControlData[] {
   return foundationalControls;
 }
 
+function parseNist80082(data: any): ControlData[] {
+  // NIST SP 800-82 Rev 3 - Industrial Control Systems Security
+  const controls: ControlData[] = [
+    {
+      framework_slug: 'nist-800-82',
+      control_code: 'ICS-CM-1',
+      title: 'ICS Component Inventory',
+      description: 'Maintain accurate inventory of ICS components including HMIs, historians, and engineering workstations',
+      domain: 'Configuration Management',
+      requirement: 'mandatory',
+      review_frequency_days: 90,
+      evidence_tags: 'ics-inventory,components'
+    },
+    {
+      framework_slug: 'nist-800-82',
+      control_code: 'ICS-CM-2', 
+      title: 'Baseline Configuration',
+      description: 'Establish and maintain baseline configurations for ICS components',
+      domain: 'Configuration Management',
+      requirement: 'mandatory',
+      review_frequency_days: 90,
+      evidence_tags: 'baseline,configuration'
+    }
+  ];
+  return controls;
+}
+
+function parseIso27001(data: any): ControlData[] {
+  // ISO/IEC 27001:2022 Annex A Controls
+  const controls: ControlData[] = [
+    {
+      framework_slug: 'iso-27001',
+      control_code: 'A.5.1',
+      title: 'Policies for Information Security',
+      description: 'Information security policy and topic-specific policies should be defined',
+      domain: 'Organizational Controls',
+      requirement: 'mandatory',
+      review_frequency_days: 365,
+      evidence_tags: 'policy,governance'
+    },
+    {
+      framework_slug: 'iso-27001',
+      control_code: 'A.8.1',
+      title: 'User Endpoint Devices',
+      description: 'Information stored on, processed by or accessible via user endpoint devices should be protected',
+      domain: 'Technology Controls',
+      requirement: 'mandatory',
+      review_frequency_days: 90,
+      evidence_tags: 'endpoints,device-security'
+    }
+  ];
+  return controls;
+}
+
 function parseIec62443Csv(csvData: string): ControlData[] {
   const records = parse(csvData, {
     columns: true,

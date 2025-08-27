@@ -705,6 +705,7 @@ export function registerRoutes(app: express.Application) {
       await db.delete(schema.frameworks);
       
       const frameworks = [
+        // Original 10 frameworks
         { code: "IEC62443", slug: "iec-62443", name: "IEC 62443", description: "IEC 62443 industrial automation and control systems security standard (all parts family)", version: "2018", type: "controls" },
         { code: "NIST_CSF", slug: "nist-csf-2.0", name: "NIST Cybersecurity Framework", description: "NIST Cybersecurity Framework 2.0 for improving critical infrastructure cybersecurity", version: "2.0", type: "controls" },
         { code: "NIST80082", slug: "nist-800-82", name: "NIST SP 800-82", description: "NIST SP 800-82 Guide to Industrial Control Systems (ICS/OT) Security", version: "Rev 3", type: "controls" },
@@ -714,7 +715,43 @@ export function registerRoutes(app: express.Application) {
         { code: "CIS_CONTROLS", slug: "cis-controls-v8", name: "CIS Controls v8", description: "CIS Controls v8 cybersecurity best practices (mapped to OT where applicable)", version: "8.1", type: "controls" },
         { code: "MITRE_ATTCK_ICS", slug: "mitre-attck-ics", name: "MITRE ATT&CK for ICS", description: "MITRE ATT&CK for Industrial Control Systems tactics and techniques library", version: "15", type: "techniques" },
         { code: "UAE_NESA_IAS", slug: "uae-nesa-ias", name: "UAE NESA IA Standard", description: "UAE National Electronic Security Authority Information Assurance Standard controls", version: "2.0", type: "controls" },
-        { code: "DUBAI_ISR", slug: "dubai-isr-v2", name: "Dubai ISR v2", description: "Dubai Information Security Requirements (ISR) baseline controls version 2", version: "2.0", type: "controls" }
+        { code: "DUBAI_ISR", slug: "dubai-isr-v2", name: "Dubai ISR v2", description: "Dubai Information Security Requirements (ISR) baseline controls version 2", version: "2.0", type: "controls" },
+        
+        // Additional 30 OT/ICS frameworks (11-40)
+        { code: "ISO15408", slug: "iso-iec-15408", name: "ISO/IEC 15408 (Common Criteria for OT devices)", description: "Common Criteria for Information Technology Security Evaluation adapted for OT devices", version: "3.1", type: "controls" },
+        { code: "ISA95", slug: "isa-95", name: "ISA 95 (Enterprise–Control Integration)", description: "ISA-95 Enterprise-Control System Integration standard for manufacturing operations", version: "2018", type: "controls" },
+        { code: "ISA84", slug: "isa-iec-tr-84", name: "ISA/IEC TR 84.00.09 (Cybersecurity for SIS)", description: "Technical Report on cybersecurity for Safety Instrumented Systems", version: "2021", type: "controls" },
+        { code: "IIC_SEC", slug: "iic-security", name: "Industrial Internet Consortium (IIC) Security Framework", description: "IIC Security Working Group framework for Industrial IoT systems", version: "1.0", type: "controls" },
+        { code: "OGP_CYBER", slug: "ogp-iogp-cyber", name: "OGP / IOGP Cybersecurity Guidelines", description: "International Association of Oil & Gas Producers cybersecurity guidelines", version: "2022", type: "controls" },
+        { code: "API1164", slug: "api-1164", name: "API 1164 (Pipeline SCADA Security)", description: "API Recommended Practice for Pipeline SCADA Security", version: "2021", type: "controls" },
+        { code: "AWWA_CYBER", slug: "awwa-cyber", name: "AWWA Cybersecurity Guidance (Water Sector)", description: "American Water Works Association cybersecurity guidance for water utilities", version: "2023", type: "controls" },
+        { code: "NIST80053", slug: "nist-800-53", name: "NIST SP 800-53 (OT-relevant controls)", description: "NIST SP 800-53 Security Controls for Federal Information Systems (OT-mapped)", version: "Rev 5", type: "controls" },
+        { code: "NIST800171", slug: "nist-800-171", name: "NIST SP 800-171 (Supply Chain for ICS vendors)", description: "NIST SP 800-171 Protecting Controlled Unclassified Information in ICS supply chain", version: "Rev 2", type: "controls" },
+        { code: "NIST1800", slug: "nist-1800-series", name: "NIST SP 1800 Series (ICS practice guides)", description: "NIST Special Publication 1800 series cybersecurity practice guides for ICS", version: "2024", type: "controls" },
+        { code: "API780", slug: "api-780", name: "API 780 (Cybersecurity Risk Assessment for Petrochemicals)", description: "API Standard for Security Risk Assessment Methodology for the Petrochemical Industry", version: "2023", type: "controls" },
+        { code: "DOE_C2M2", slug: "doe-c2m2", name: "DOE C2M2 (Energy Sector Maturity Model)", description: "Department of Energy Cybersecurity Capability Maturity Model for the energy sector", version: "2.1", type: "controls" },
+        { code: "DHS_CISA_ICS", slug: "dhs-cisa-ics", name: "DHS CISA ICS Advisories (ICS-CERT baseline)", description: "DHS CISA Industrial Control Systems Cyber Emergency Response Team advisories baseline", version: "2024", type: "controls" },
+        { code: "ANSI_ISA99", slug: "ansi-isa-99", name: "ANSI/ISA 99 (legacy OT framework)", description: "ANSI/ISA-99 Industrial Automation and Control Systems Security (legacy/superseded by IEC 62443)", version: "2013", type: "controls" },
+        { code: "NISTIR8219", slug: "nistir-8219", name: "NISTIR 8219 (ICS Testbeds)", description: "NIST Internal Report 8219 Cybersecurity Framework Manufacturing Profile Testbed", version: "2018", type: "controls" },
+        { code: "FERC_REL", slug: "ferc-reliability", name: "FERC Reliability Standards (OT focus)", description: "Federal Energy Regulatory Commission Reliability Standards for bulk electric system cybersecurity", version: "2024", type: "controls" },
+        { code: "NATF_SEC", slug: "natf-security", name: "North American Transmission Forum (NATF) Security Practices", description: "NATF Operating Committee cyber and physical security practices for transmission", version: "2023", type: "controls" },
+        { code: "ENISA_ICS", slug: "enisa-ics-scada", name: "ENISA Good Practices for ICS/SCADA", description: "European Union Agency for Cybersecurity good practices for industrial control systems", version: "2022", type: "controls" },
+        { code: "EU_NIS2", slug: "eu-nis2", name: "EU NIS2 Directive (Critical Infrastructure OT)", description: "European Union Network and Information Security Directive 2 for critical infrastructure OT", version: "2023", type: "controls" },
+        { code: "CEN_CENELEC", slug: "cen-cenelec-jtc13", name: "CEN-CENELEC JTC 13 Standards (Industrial IoT Security)", description: "CEN-CENELEC Joint Technical Committee 13 standards for Industrial IoT cybersecurity", version: "2024", type: "controls" },
+        { code: "UK_NCSC_CAF", slug: "uk-ncsc-caf", name: "UK NCSC Cyber Assessment Framework (CAF)", description: "UK National Cyber Security Centre Cyber Assessment Framework for critical infrastructure", version: "3.0", type: "controls" },
+        { code: "OG86", slug: "og86", name: "OG86 (Oil & Gas Cybersecurity Standard)", description: "Oil & Gas UK Guidelines on cyber security in offshore operations", version: "2016", type: "controls" },
+        { code: "BSI_ICS", slug: "bsi-ics-security", name: "BSI ICS Security Compendium", description: "German Federal Office for Information Security (BSI) Industrial Control Systems Security Compendium", version: "2023", type: "controls" },
+        { code: "ANSSI_ICS", slug: "anssi-ics", name: "ANSSI ICS Cybersecurity Guidelines", description: "French National Cybersecurity Agency (ANSSI) Industrial Control Systems cybersecurity guidelines", version: "2022", type: "controls" },
+        { code: "DIN27072", slug: "din-spec-27072", name: "DIN SPEC 27072 (Industrial Control Security)", description: "German DIN SPEC 27072 Requirements for information security in industrial automation", version: "2020", type: "controls" },
+        { code: "IEC62351", slug: "iec-62351", name: "IEC 62351 (Power & SCADA Communications Security)", description: "IEC 62351 Power systems management and associated information exchange security", version: "2020", type: "controls" },
+        { code: "QATAR_QCERT", slug: "qatar-qcert-ics", name: "Qatar Q-CERT ICS Security Guidelines", description: "Qatar Computer Emergency Response Team Industrial Control Systems security guidelines", version: "2023", type: "controls" },
+        { code: "SA_NCA_ESC", slug: "saudi-nca-esc", name: "Saudi Arabia NCA Essential Cybersecurity Controls (with OT annex)", description: "Saudi National Cybersecurity Authority Essential Cybersecurity Controls with OT/ICS annex", version: "2.0", type: "controls" },
+        { code: "OMAN_NCF", slug: "oman-ncf-ot", name: "Oman National Cybersecurity Framework (with OT focus)", description: "Sultanate of Oman National Cybersecurity Framework adapted for operational technology", version: "2021", type: "controls" },
+        { code: "AU_MALABO", slug: "african-union-malabo", name: "African Union Malabo Convention", description: "African Union Convention on Cyber Security and Personal Data Protection", version: "2014", type: "controls" },
+        { code: "SA_NCPF", slug: "south-africa-ncpf", name: "South Africa NCPF (OT/CNI policy framework)", description: "South Africa National Cybersecurity Policy Framework for critical national infrastructure", version: "2024", type: "controls" },
+        { code: "NG_NCSP", slug: "nigeria-ncsp-ics", name: "Nigeria National Cybersecurity Policy (ICS/SCADA)", description: "Nigeria National Cybersecurity Policy and Strategy with ICS/SCADA provisions", version: "2021", type: "controls" },
+        { code: "ASD_E8_OT", slug: "asd-essential-eight-ot", name: "ASD Essential Eight (adapted for OT)", description: "Australian Signals Directorate Essential Eight cybersecurity controls adapted for operational technology", version: "2023", type: "controls" },
+        { code: "AESCSF", slug: "aescsf", name: "AESCSF (Energy Sector Cybersecurity Framework)", description: "Australasian Energy Sector Cybersecurity Framework for energy utilities and infrastructure", version: "2.1", type: "controls" }
       ];
 
       const created = [];
