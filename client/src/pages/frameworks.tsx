@@ -201,6 +201,32 @@ export default function Frameworks() {
     },
   });
 
+  // Framework sync mutation
+  const syncFrameworksMutation = useMutation({
+    mutationFn: async () => {
+      const response = await authService.fetchWithAuth("/api/frameworks/sync", {
+        method: "POST",
+      });
+      if (!response.ok) throw new Error("Failed to sync frameworks");
+      return response.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/frameworks"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/controls"] });
+      toast({
+        title: "Frameworks synced",
+        description: data.message || "Successfully synchronized framework data from sources",
+      });
+    },
+    onError: (error) => {
+      toast({
+        title: "Sync failed",
+        description: error instanceof Error ? error.message : "Failed to sync frameworks from sources",
+        variant: "destructive",
+      });
+    },
+  });
+
   const getStatusBadge = (status: string) => {
     const variants = {
       implemented: { variant: "default" as const, label: "Implemented", icon: CheckCircle },
@@ -276,6 +302,15 @@ export default function Frameworks() {
             >
               <Plus className="w-4 h-4 mr-2" />
               {seedControlsMutation.isPending ? "Loading..." : "Load Demo Controls"}
+            </Button>
+            <Button
+              onClick={() => syncFrameworksMutation.mutate()}
+              disabled={syncFrameworksMutation.isPending}
+              variant="outline"
+              data-testid="button-sync-frameworks"
+            >
+              <TrendingUp className="w-4 h-4 mr-2" />
+              {syncFrameworksMutation.isPending ? "Syncing..." : "Sync from Sources"}
             </Button>
             <Button
               onClick={() => setShowImportDialog(true)}

@@ -1,0 +1,333 @@
+import fetch from 'node-fetch';
+import * as cheerio from 'cheerio';
+import { parse } from 'csv-parse/sync';
+import * as cron from 'node-cron';
+
+/**
+ * Automated Framework Data Synchronization
+ * Fetches controls and mappings from authoritative sources
+ */
+
+export interface FrameworkSource {
+  slug: string;
+  name: string;
+  sourceType: 'api' | 'csv' | 'web' | 'json';
+  url: string;
+  parser: (data: any) => ControlData[];
+  schedule?: string; // cron schedule
+}
+
+export interface ControlData {
+  framework_slug: string;
+  control_code: string;
+  title: string;
+  description: string;
+  domain?: string;
+  requirement?: string;
+  review_frequency_days: number;
+  evidence_tags?: string;
+}
+
+/**
+ * Predefined sources for automated synchronization
+ */
+export const FRAMEWORK_SOURCES: FrameworkSource[] = [
+  {
+    slug: 'nist-csf-2.0',
+    name: 'NIST Cybersecurity Framework 2.0',
+    sourceType: 'json',
+    url: 'https://csrc.nist.gov/csrc/media/Projects/cybersecurity-framework/documents/csf-2.0/csf-2.0-core.json',
+    parser: parseNistCsf20,
+    schedule: '0 0 * * 0' // Weekly on Sunday
+  },
+  {
+    slug: 'mitre-attck-ics',
+    name: 'MITRE ATT&CK for ICS',
+    sourceType: 'json',
+    url: 'https://raw.githubusercontent.com/mitre/cti/master/ics-attack/ics-attack.json',
+    parser: parseMitreAttckIcs,
+    schedule: '0 0 * * 1' // Weekly on Monday
+  },
+  {
+    slug: 'cis-controls-v8',
+    name: 'CIS Controls v8',
+    sourceType: 'api',
+    url: 'https://www.cisecurity.org/controls/v8/controls.json',
+    parser: parseCisControlsV8,
+    schedule: '0 0 1 * *' // Monthly
+  },
+  {
+    slug: 'iec-62443',
+    name: 'IEC 62443 Industrial Security',
+    sourceType: 'csv',
+    url: 'https://raw.githubusercontent.com/iec-standards/iec-62443/main/controls.csv',
+    parser: parseIec62443Csv,
+    schedule: '0 0 1 */3 *' // Quarterly
+  }
+];
+
+/**
+ * Parser functions for different framework sources
+ */
+
+function parseNistCsf20(data: any): ControlData[] {
+  const controls: ControlData[] = [];
+  
+  if (data.functions) {
+    Object.values(data.functions).forEach((func: any) => {
+      Object.values(func.categories).forEach((category: any) => {
+        Object.values(category.subcategories).forEach((subcategory: any) => {
+          controls.push({
+            framework_slug: 'nist-csf-2.0',
+            control_code: subcategory.id,
+            title: subcategory.name,
+            description: subcategory.description,
+            domain: func.name,
+            requirement: 'recommended',
+            review_frequency_days: 90,
+            evidence_tags: `${func.id},${category.id}`
+          });
+        });
+      });
+    });
+  }
+  
+  return controls;
+}
+
+function parseMitreAttckIcs(data: any): ControlData[] {
+  const controls: ControlData[] = [];
+  
+  if (data.objects) {
+    data.objects
+      .filter((obj: any) => obj.type === 'attack-pattern')
+      .forEach((technique: any) => {
+        controls.push({
+          framework_slug: 'mitre-attck-ics',
+          control_code: technique.external_references?.[0]?.external_id || technique.id,
+          title: technique.name,
+          description: technique.description || '',
+          domain: technique.kill_chain_phases?.[0]?.phase_name || 'tactics',
+          requirement: 'reference',
+          review_frequency_days: 90,
+          evidence_tags: technique.kill_chain_phases?.map((p: any) => p.phase_name).join(',') || ''
+        });
+      });
+  }
+  
+  return controls;
+}
+
+function parseCisControlsV8(data: any): ControlData[] {
+  const controls: ControlData[] = [];
+  
+  if (data.controls) {
+    data.controls.forEach((control: any) => {
+      controls.push({
+        framework_slug: 'cis-controls-v8',
+        control_code: `CIS-${control.id}`,
+        title: control.title,
+        description: control.description,
+        domain: control.asset_type || 'general',
+        requirement: control.implementation_groups?.includes('IG1') ? 'basic' : 'advanced',
+        review_frequency_days: 180,
+        evidence_tags: control.implementation_groups?.join(',') || ''
+      });
+      
+      // Add safeguards as sub-controls
+      control.safeguards?.forEach((safeguard: any) => {
+        controls.push({
+          framework_slug: 'cis-controls-v8',
+          control_code: `${control.id}.${safeguard.id}`,
+          title: safeguard.title,
+          description: safeguard.description,
+          domain: control.asset_type || 'general',
+          requirement: safeguard.implementation_groups?.includes('IG1') ? 'basic' : 'advanced',
+          review_frequency_days: 180,
+          evidence_tags: safeguard.implementation_groups?.join(',') || ''
+        });
+      });
+    });
+  }
+  
+  return controls;
+}
+
+function parseIec62443Csv(csvData: string): ControlData[] {
+  const records = parse(csvData, {
+    columns: true,
+    skip_empty_lines: true
+  });
+  
+  return records.map((record: any) => ({
+    framework_slug: 'iec-62443',
+    control_code: record.control_id,
+    title: record.control_name,
+    description: record.description,
+    domain: record.security_level || 'general',
+    requirement: record.requirement_type || 'mandatory',
+    review_frequency_days: parseInt(record.review_days) || 90,
+    evidence_tags: record.foundational_requirements || ''
+  }));
+}
+
+/**
+ * Framework synchronization service
+ */
+export class FrameworkSyncService {
+  private baseUrl: string;
+  
+  constructor(baseUrl = 'http://localhost:5000') {
+    this.baseUrl = baseUrl;
+  }
+  
+  /**
+   * Sync all configured framework sources
+   */
+  async syncAllFrameworks(): Promise<{ success: string[], failed: string[] }> {
+    const results = { success: [], failed: [] };
+    
+    for (const source of FRAMEWORK_SOURCES) {
+      try {
+        console.log(`Syncing ${source.name}...`);
+        await this.syncFramework(source);
+        results.success.push(source.slug);
+        console.log(`✅ Successfully synced ${source.name}`);
+      } catch (error) {
+        console.error(`❌ Failed to sync ${source.name}:`, error);
+        results.failed.push(source.slug);
+      }
+    }
+    
+    return results;
+  }
+  
+  /**
+   * Sync a specific framework source
+   */
+  async syncFramework(source: FrameworkSource): Promise<void> {
+    // Fetch data from source
+    const rawData = await this.fetchSourceData(source);
+    
+    // Parse data using source-specific parser
+    const controls = source.parser(rawData);
+    
+    if (controls.length === 0) {
+      console.warn(`No controls parsed from ${source.name}`);
+      return;
+    }
+    
+    // Convert to CSV format for bulk import
+    const csvData = this.convertToImportCsv(controls);
+    
+    // Import via API
+    await this.importControlsViaApi(csvData);
+    
+    console.log(`Imported ${controls.length} controls for ${source.name}`);
+  }
+  
+  /**
+   * Fetch raw data from framework source
+   */
+  private async fetchSourceData(source: FrameworkSource): Promise<any> {
+    const response = await fetch(source.url, {
+      headers: {
+        'User-Agent': 'GEPZAFIRO-OT-Sync/1.0',
+        'Accept': source.sourceType === 'json' ? 'application/json' : 'text/csv'
+      }
+    });
+    
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
+    
+    if (source.sourceType === 'json') {
+      return await response.json();
+    } else {
+      return await response.text();
+    }
+  }
+  
+  /**
+   * Convert control data to CSV format for import
+   */
+  private convertToImportCsv(controls: ControlData[]): string {
+    const headers = [
+      'framework_slug',
+      'control_code', 
+      'title',
+      'description',
+      'domain',
+      'requirement',
+      'review_frequency_days',
+      'evidence_tags'
+    ];
+    
+    const rows = controls.map(control => [
+      control.framework_slug,
+      control.control_code,
+      `"${control.title.replace(/"/g, '""')}"`,
+      `"${control.description.replace(/"/g, '""')}"`,
+      control.domain || '',
+      control.requirement || '',
+      control.review_frequency_days.toString(),
+      control.evidence_tags || ''
+    ]);
+    
+    return [headers.join(','), ...rows.map(row => row.join(','))].join('\n');
+  }
+  
+  /**
+   * Import controls via API endpoint
+   */
+  private async importControlsViaApi(csvData: string): Promise<void> {
+    // Create FormData with CSV content
+    const formData = new FormData();
+    const blob = new Blob([csvData], { type: 'text/csv' });
+    formData.append('file', blob, 'controls.csv');
+    
+    const response = await fetch(`${this.baseUrl}/api/controls/import`, {
+      method: 'POST',
+      body: formData,
+      headers: {
+        'Authorization': `Bearer ${process.env.ADMIN_TOKEN || ''}`
+      }
+    });
+    
+    if (!response.ok) {
+      const error = await response.text();
+      throw new Error(`Import failed: ${error}`);
+    }
+    
+    const result = await response.json();
+    console.log(`Import result: ${result.inserted} inserted, ${result.updated} updated`);
+  }
+}
+
+/**
+ * Schedule automated framework synchronization
+ */
+export function setupFrameworkSyncSchedule() {
+  const syncService = new FrameworkSyncService();
+  
+  // Daily check for framework updates (runs at 2 AM)
+  cron.schedule('0 2 * * *', async () => {
+    console.log('🔄 Starting scheduled framework synchronization...');
+    try {
+      const results = await syncService.syncAllFrameworks();
+      console.log(`✅ Sync completed: ${results.success.length} success, ${results.failed.length} failed`);
+    } catch (error) {
+      console.error('❌ Scheduled sync failed:', error);
+    }
+  });
+  
+  console.log('📅 Framework sync scheduler initialized');
+}
+
+/**
+ * Manual sync trigger for testing/admin use
+ */
+export async function manualFrameworkSync(): Promise<void> {
+  const syncService = new FrameworkSyncService();
+  await syncService.syncAllFrameworks();
+}

@@ -1083,6 +1083,18 @@ export function registerRoutes(app: express.Application) {
     }
   });
 
+  // Framework sync endpoint for manual synchronization (admin only)
+  app.post("/api/frameworks/sync", authenticateToken, requireRole(['admin']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
+    try {
+      const { manualFrameworkSync } = await import("./automations/framework-sync");
+      await manualFrameworkSync();
+      res.json({ message: "Framework synchronization completed successfully" });
+    } catch (error) {
+      console.error('Manual sync error:', error);
+      res.status(500).json({ error: "Failed to sync frameworks" });
+    }
+  });
+
   // Demo controls seed endpoint
   app.post("/api/controls/seed", authenticateToken, requireRole(['admin']), auditLog('create'), async (req: AuthenticatedRequest, res) => {
     try {
