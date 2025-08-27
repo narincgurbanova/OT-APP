@@ -52,7 +52,7 @@ export const FRAMEWORK_SOURCES: FrameworkSource[] = [
     slug: 'cis-controls-v8',
     name: 'CIS Controls v8',
     sourceType: 'api',
-    url: 'https://raw.githubusercontent.com/CISecurity/CIS-Controls/master/controls.json',
+    url: 'https://www.cisecurity.org/controls/cis-controls-list', // Note: No direct JSON API available
     parser: parseCisControlsV8,
     schedule: '0 0 1 * *' // Monthly
   },
@@ -60,7 +60,7 @@ export const FRAMEWORK_SOURCES: FrameworkSource[] = [
     slug: 'iec-62443',
     name: 'IEC 62443 Industrial Security',
     sourceType: 'csv',
-    url: 'https://standards.iso.org/iso/27019/ed-2/en/controls.json',
+    url: 'https://www.iso.org/standard/68091.html', // Note: No direct JSON API available
     parser: parseIec62443Csv,
     schedule: '0 0 1 */3 *' // Quarterly
   }

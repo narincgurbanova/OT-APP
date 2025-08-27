@@ -616,7 +616,7 @@ export function registerRoutes(app: express.Application) {
   });
 
   // Evidence vault management
-  app.get("/api/evidence", authenticateToken, async (req: AuthenticatedRequest, res) => {
+  app.get("/api/evidence", isDev ? [] : authenticateToken, async (req: AuthenticatedRequest, res) => {
     try {
       const siteId = req.query.site_id as string;
       const evidence = await storage.listEvidenceVault(siteId);
@@ -678,7 +678,7 @@ export function registerRoutes(app: express.Application) {
     }
   });
 
-  app.get("/api/controls", authenticateToken, async (req: AuthenticatedRequest, res) => {
+  app.get("/api/controls", isDev ? [] : authenticateToken, async (req: AuthenticatedRequest, res) => {
     try {
       const frameworkId = req.query.framework_id as string;
       const controls = await storage.listControls(frameworkId);
