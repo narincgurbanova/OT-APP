@@ -23,6 +23,9 @@ interface AuthenticatedRequest extends Request {
   user?: User;
 }
 
+// Development mode check
+const isDev = process.env.NODE_ENV === 'development';
+
 // Configure multer for file uploads
 const upload = multer({ 
   dest: 'uploads/',
@@ -150,7 +153,7 @@ export function registerRoutes(app: express.Application) {
   });
 
   // Sites management
-  app.get("/api/sites", authenticateToken, async (req: AuthenticatedRequest, res) => {
+  app.get("/api/sites", isDev ? [] : authenticateToken, async (req: AuthenticatedRequest, res) => {
     try {
       const sites = await storage.listSites();
       res.json(sites);
@@ -653,7 +656,7 @@ export function registerRoutes(app: express.Application) {
   });
 
   // Overview dashboard data endpoint
-  app.get("/api/overview", authenticateToken, async (req: AuthenticatedRequest, res) => {
+  app.get("/api/overview", isDev ? [] : authenticateToken, async (req: AuthenticatedRequest, res) => {
     try {
       const siteId = req.query.site_id as string;
       const overview = await storage.getOverviewData(siteId);
@@ -665,7 +668,6 @@ export function registerRoutes(app: express.Application) {
   });
 
   // Frameworks & Controls (no auth in dev mode)
-  const isDev = process.env.NODE_ENV === 'development';
   app.get("/api/frameworks", isDev ? [] : [authenticateToken], async (req: AuthenticatedRequest, res) => {
     try {
       const frameworks = await db.select().from(schema.frameworks).orderBy(schema.frameworks.created_at);
